@@ -1,80 +1,108 @@
 -- ============================================================================
--- 炉火纯青（暂定名）· 主界面 Demo
---   中式修仙炼丹模拟：九宫丹鼎配伍（君臣佐使 + 五行生克 + 寒热调和）→ 火候 → 出丹 → 集丹录
---   本 Demo 只做「丹房主界面」：等距丹房场景（NanoVG 程序化绘制）+ HUD + 开炉/收丹闭环
---   完整玩法方案见 docs/设计方案.md；美术规范与出图提示词见 docs/美术风格与提示词.md
+-- 炉火纯青（michangsheng）· 正式入口
+--   · UrhoX / Lua 5.4 / urhox-libs/UI（Yoga + NanoVG）
+--   · 接入 GameState、双端存档 StartupSync、Audio、AdService、dt 钳制
 -- ============================================================================
 
 local UI = require("urhox-libs/UI")
 local Theme = require("ui/Theme")
-local D = require("game/DemoState")
+local G = require("game/GameState")
+local Save = require("game/Save")
+local Audio = require("game/Audio")
+local AdService = require("game/AdService")
 local RoomView = require("render/RoomView")
 local Hud = require("ui/Hud")
+local TitleOverlay = require("ui/screens/TitleOverlay")
 
 local CONFIG = {
     Title = "炉火纯青",
 }
 
----@type Widget|nil
 local scene_ = nil
-
--- ============================================================================
--- 生命周期
--- ============================================================================
 
 function Start()
     graphics.windowTitle = CONFIG.Title
     ApplyPortraitOrientation()
-    print("[main] 屏幕 " .. graphics:GetWidth() .. "x" .. graphics:GetHeight())
 
+    local fontRegular = "Fonts/MiSans-Regular.ttf"
+    local fontBold = "Fonts/MiSans-Bold.ttf"
+    if type(cache) ~= "nil" and cache.Exists and not cache:Exists(fontBold) then
+        fontBold = fontRegular
+    end
     UI.Init({
         theme = "default-dark",
         fonts = {
             { family = "sans", weights = {
-                normal = "Fonts/MiSans-Regular.ttf",
-                bold = "Fonts/MiSans-Bold.ttf",
+                normal = fontRegular,
+                bold = fontBold,
             } },
         },
         scale = UI.Scale.DEFAULT,
     })
     Theme.InitFonts(UI)
 
-    D.Init()
+    G.Init()
     scene_ = RoomView { position = "absolute", left = 0, top = 0, width = "100%", height = "100%" }
     UI.SetRoot(Hud.Build(scene_))
 
+    -- 启动双端对齐（无本地档且云失败时弹防覆盖确认）
+    local localPeek = Save.PeekLocal()
+    if localPeek then
+        G.ApplyLoadedData(localPeek)
+    end
+    if Save.IsCloudAvailable() then
+        if not localPeek then TitleOverlay.ShowChecking() end
+        Save.StartupSync(function(res)
+            TitleOverlay.HandleSyncResult(res)
+        end)
+    end
+
+    Audio.PlayBGM("room")
+
     SubscribeToEvent("Update", "HandleUpdate")
-    print("[main] === Game Started: " .. CONFIG.Title .. " ===")
+    SubscribeToEvent("ApplicationFocusChanged", "HandleFocusChanged")
+    SubscribeToEvent("ExitRequested", "HandleExit")
 end
 
 function Stop()
+    if G.state then
+        Save.SaveLocal(G.ExportData())
+    end
+    Audio.SetPaused(true)
     UI.Shutdown()
 end
 
+function HandleFocusChanged(eventType, eventData)
+    local active = true
+    if eventData and eventData["Active"] then
+        active = eventData["Active"]:GetBool()
+    end
+    if not active then
+        Audio.SetPaused(true)
+        if G.state then Save.SaveLocal(G.ExportData()) end
+    else
+        Audio.SetPaused(false)
+    end
+end
+
+function HandleExit()
+    if G.state then Save.SaveLocal(G.ExportData()) end
+end
+
 function HandleUpdate(eventType, eventData)
-    -- 切后台回来时单帧 dt 可能很大，钳制住（炼制计时、粒子都按 dt 走）
-    local dt = math.min(eventData["TimeStep"]:GetFloat(), 0.05)
-    D.Update(dt)
+    local dt = math.min(math.max(eventData["TimeStep"]:GetFloat(), 0), 0.05)
+    Audio.Tick(dt)
+    AdService.Update(dt)
+    G.Update(dt)
     if scene_ then scene_:Tick(dt) end
     Hud.Tick(dt)
 end
 
--- ============================================================================
--- 初始化
--- ============================================================================
-
---- 手机端锁定竖屏；桌面 / WASM 不支持时忽略
 function ApplyPortraitOrientation()
-    if not common or not common.setDeviceOrientation then
-        return
-    end
+    if not common or not common.setDeviceOrientation then return end
     common.setDeviceOrientation({
         value = "portrait",
-        onSuccess = function()
-            print("[main] portrait orientation accepted")
-        end,
-        onError = function(err)
-            print("[main] portrait orientation unsupported: " .. tostring(err and err.errMsg))
-        end,
+        onSuccess = function() end,
+        onError = function() end,
     })
 end

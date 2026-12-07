@@ -161,6 +161,8 @@ function Widget:SetText(s)
     self.props.text = s
     Stubs.setTextCalls = (Stubs.setTextCalls or 0) + 1
 end
+function Widget:GetText() return self.props.text or "" end
+function Widget:ScrollToTop() end
 function Widget:SetFontColor(c)
     checkColorProp(self.__name or "Label", "fontColor", c)
     self.props.fontColor = c
@@ -194,6 +196,8 @@ UI.Row = Kind("Row", { flexDirection = "row" })
 UI.Column = Kind("Column", { flexDirection = "column" })
 UI.ScrollView = Kind("ScrollView")
 UI.SafeAreaView = Kind("SafeAreaView")
+UI.SimpleGrid = Kind("SimpleGrid")
+UI.TextField = Kind("TextField")
 local LabelKind = Kind("Label")
 UI.Label = function(props)
     assert(type(props.text) == "string", "Label.text 必须是字符串")

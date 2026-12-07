@@ -142,10 +142,12 @@ function Alchemy.Analyze(grid, opts)
             end
         end
     end
-    s.edgeScore = s.edges.sheng * K.EDGE_SHENG + s.edges.same * K.EDGE_SAME + s.edges.ke * K.EDGE_KE
+    local keVal = K.EDGE_KE + (opts.keReduce or 0)
+    s.edgeScore = s.edges.sheng * K.EDGE_SHENG + s.edges.same * K.EDGE_SAME + s.edges.ke * keVal
     s.edgeScore = max(-K.EDGE_CAP, min(K.EDGE_CAP, s.edgeScore))
+    local shengStep = K.MULT_STEP + (opts.shengBonus or 0)
     for c, _ in pairs(s.herbs) do
-        local m = 1 + K.MULT_STEP * s.shengIn[c] - K.MULT_STEP * s.keIn[c]
+        local m = 1 + shengStep * s.shengIn[c] - K.MULT_STEP * s.keIn[c]
         s.mult[c] = max(K.MULT_MIN, min(K.MULT_MAX, m))
     end
     s.junSheng = s.shengIn[Defs.CELL_JUN]
@@ -262,12 +264,15 @@ function Alchemy.Evaluate(grid, opts)
     bd.wuxing = s.edgeScore
     local purityPenalty = (1 - best.purity) * K.PURITY_W
     if s.affix.chunhua then purityPenalty = purityPenalty * 0.5 end
+    if opts.purityReduce and opts.purityReduce > 0 then
+        purityPenalty = purityPenalty * max(0, 1 - opts.purityReduce)
+    end
     bd.purity = -floor(purityPenalty + 0.5)
     bd.fire = fire and max(0, min(K.FIRE_MAX, floor(fire + 0.5))) or 0
     bd.furnace = max(0, min(K.FURNACE_CAP, (s.furnace.level - p.grade) * K.FURNACE_STEP))
     bd.season = (opts.season and s.jun.wx == opts.season) and K.SEASON or 0
     bd.lingyun = min(K.LINGYUN_CAP, (s.affix.lingyun or 0) * K.LINGYUN)
-    bd.extra = opts.extraQ or 0
+    bd.extra = (opts.extraQ or 0) + (opts.spiritJun and 5 or 0)
 
     local q = 0
     for _, v in pairs(bd) do q = q + v end
@@ -277,7 +282,8 @@ function Alchemy.Evaluate(grid, opts)
 
     -- 出丹数
     local yield = 1 + floor((best.rmin - 1) / K.YIELD_STEP + 1e-9)
-    yield = yield + min(K.JUDAN_CAP, s.affix.judan or 0)
+    local judanCap = K.JUDAN_CAP + (opts.judanExtraCap or 0)
+    yield = yield + min(judanCap, s.affix.judan or 0)
     if s.junSheng >= 3 then yield = yield + 1 end
     yield = max(1, min(s.furnace.yieldCap, yield))
 
@@ -294,10 +300,12 @@ function Alchemy.Evaluate(grid, opts)
     local wen = 0
     if q >= K.WEN_FROM then wen = floor((q - K.WEN_FROM) / 5) + 1 end
     if wen > 0 and s.wxKinds == 5 and s.edges.ke == 0 then wen = wen + 1 end
+    if opts.wenPlusOn90 and q >= 90 then wen = wen + 1 end
     wen = min(9, wen)
 
     local isNew = opts.known ~= nil and not opts.known[p.id]
-    local exp = 10 * unitPower(p.grade) * (isNew and 5 or 1) * tier.mult
+    local selfMult = (isNew and opts.selfLearnMult) and opts.selfLearnMult or 1
+    local exp = 10 * unitPower(p.grade) * (isNew and 5 or 1) * selfMult * tier.mult
     if s.affix.wudao then exp = exp * 1.5 end
 
     return {

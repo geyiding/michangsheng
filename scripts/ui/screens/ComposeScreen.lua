@@ -1,0 +1,379 @@
+-- ============================================================================
+-- ComposeScreen：九宫配伍界面（P0）
+--   上：DingView 九宫大鼎（≥80% 宽）
+--   中：预测条 + 寒热温度计 + 需求药力条 + 横幅预览
+--   下：4 列分页纯图药柜网格（格内 0 行字）+ 品阶筛选 + 翻页栏
+--   底：清空 / 试药 / 丹方 / 开火
+-- ============================================================================
+
+local UI = require("urhox-libs/UI")
+local Theme = require("ui/Theme")
+local Icons = require("ui/Icons")
+local Atlas = require("ui/Atlas")
+local NineSlice = require("ui/NineSlice")
+local Components = require("ui/Components")
+local DingView = require("render/DingView")
+local Defs = require("data/Defs")
+local Herbs = require("data/Herbs")
+local Pills = require("data/Pills")
+local Talents = require("game/Talents")
+local G = require("game/GameState")
+
+local ComposeScreen = {}
+local C = Theme.C
+local min, max = math.min, math.max
+
+local PAGE_SIZE = 8
+local REC_PAGE_SIZE = 6
+
+local root, dingView, predLbl, tempLbl, needLbl, comboLbl
+local slots, pagerBar, gradeBtns
+local gradeFilter = 0 -- 0=全部 1..6
+local page = 1
+local filteredHerbs = {}
+
+-- 丹方速选与量产弹窗
+local recipeModal, recSlots, recPager, recTitleLbl, recDescLbl, recMasteryLbl, recApplyBtn, recMassBtn
+local recPage = 1
+local recSelectedIdx = 1
+local recList = {}
+
+local function rebuildHerbFilter()
+    filteredHerbs = {}
+    local s = G.state
+    for _, h in ipairs(Herbs.list) do
+        local cnt = (s.herbs[h.id] or 0)
+        if cnt > 0 and (gradeFilter == 0 or h.grade == gradeFilter) then
+            filteredHerbs[#filteredHerbs + 1] = h
+        end
+    end
+    local maxP = max(1, math.ceil(#filteredHerbs / PAGE_SIZE))
+    page = min(page, maxP)
+end
+
+local function refreshRecipeModal()
+    if not recipeModal or not recipeModal:IsVisible() then return end
+    recList = {}
+    for _, p in ipairs(Pills.list) do
+        if G.state.unlockedRecipes[p.id] then
+            recList[#recList + 1] = p
+        end
+    end
+    local totalP = max(1, math.ceil(#recList / REC_PAGE_SIZE))
+    recPage = min(recPage, totalP)
+    recPager:SetPage(recPage, totalP)
+
+    local startIdx = (recPage - 1) * REC_PAGE_SIZE
+    for i = 1, REC_PAGE_SIZE do
+        local p = recList[startIdx + i]
+        local sw = recSlots[i]
+        if p then
+            sw.imgPath = Atlas.PillImg(p.id)
+            sw.pillColor = Defs.PROP[p.jun].color
+            sw.locked = p.grade > G.state.furnace
+            sw.selected = (startIdx + i == recSelectedIdx)
+            local m = G.state.mastery[p.id] or 0
+            sw.badgeText = m >= 10 and "熟" or ""
+            sw.badgeColor = C.gold
+            sw:SetVisible(true)
+        else
+            sw.imgPath = nil
+            sw.selected = false
+            sw.badgeText = ""
+            sw:SetVisible(false)
+        end
+    end
+
+    local sel = recList[recSelectedIdx]
+    if sel then
+        recTitleLbl:SetText(sel.name .. " · " .. Defs.GRADE_NAME[sel.grade])
+        recDescLbl:SetText(sel.desc)
+        local m = G.state.mastery[sel.id] or 0
+        recMasteryLbl:SetText(string.format("上品熟练：%d/10", m))
+        recMassBtn:SetDisabled(m < 10 or sel.grade > G.state.furnace)
+        recApplyBtn:SetDisabled(sel.grade > G.state.furnace)
+    else
+        recTitleLbl:SetText("暂无已录丹方")
+        recDescLbl:SetText("")
+        recMasteryLbl:SetText("")
+        recMassBtn:SetDisabled(true)
+        recApplyBtn:SetDisabled(true)
+    end
+end
+
+function ComposeScreen.Build(onBack, onFireStarted)
+    dingView = DingView {
+        width = "100%", height = 228, mode = "compose",
+        onCellTap = function(cellIdx)
+            -- 点击已有药材的格子且未选新药时可撤回
+            local cur = G.compose.grid[cellIdx]
+            if cur then
+                G.SetComposeCell(cellIdx, nil)
+                ComposeScreen.Refresh()
+            end
+        end,
+    }
+
+    predLbl = UI.Label { text = "可成：—", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
+    tempLbl = UI.Label { text = "寒热：0 平", fontSize = 14, fontWeight = "normal", fontColor = C.bronze }
+    needLbl = UI.Label { text = "请摆入君药与臣药", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft }
+    comboLbl = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = C.gold }
+
+    local predRow = UI.Row {
+        width = "100%", paddingHorizontal = 10, paddingVertical = 6,
+        alignItems = "center", justifyContent = "space-between",
+        children = {
+            NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "cell" },
+            UI.Column { gap = 2, children = { predLbl, needLbl } },
+            UI.Column { alignItems = "flex-end", gap = 2, children = { tempLbl, comboLbl } },
+        },
+    }
+
+    -- 品阶筛选条
+    gradeBtns = {}
+    local filterChildren = {}
+    local labels = { "全部", "一", "二", "三", "四", "五", "六" }
+    for idx = 0, 6 do
+        local gf = idx
+        local b = Components.GameButton {
+            text = labels[idx + 1], width = idx == 0 and 52 or 38, height = 30, fontSize = 13, padH = 4,
+            onClick = function()
+                gradeFilter = gf
+                page = 1
+                ComposeScreen.Refresh()
+            end,
+        }
+        gradeBtns[idx] = b
+        filterChildren[#filterChildren + 1] = b
+    end
+    local filterRow = UI.Row {
+        width = "100%", justifyContent = "space-between", alignItems = "center",
+        children = filterChildren,
+    }
+
+    -- 4×2 纯图药柜网格（格内 0 行文字）
+    slots = {}
+    local gridChildren = {}
+    for i = 1, PAGE_SIZE do
+        local sw = Components.PureSlot {
+            height = 66,
+            onClick = function()
+                local h = filteredHerbs[(page - 1) * PAGE_SIZE + i]
+                if not h then return end
+                local cell = dingView.selectedCell or 5
+                local isSpirit = (G.state.spiritHerbs[h.id] or 0) > 0
+                local ok, err = G.SetComposeCell(cell, h.id, isSpirit)
+                if not ok then G.Toast(err, "bad") end
+                ComposeScreen.Refresh()
+            end,
+        }
+        slots[i] = sw
+        gridChildren[#gridChildren + 1] = sw
+    end
+    local grid = UI.SimpleGrid { columns = 4, gap = 8, width = "100%", children = gridChildren }
+
+    pagerBar = Components.PagerBar {
+        onPrev = function() if page > 1 then page = page - 1; ComposeScreen.Refresh() end end,
+        onNext = function()
+            local maxP = max(1, math.ceil(#filteredHerbs / PAGE_SIZE))
+            if page < maxP then page = page + 1; ComposeScreen.Refresh() end
+        end,
+    }
+
+    -- 底部动作行
+    local trialBtn = Components.GameButton {
+        text = "试药", width = 66, height = 42, fontSize = 15,
+        onClick = function() G.TrialCompose(); ComposeScreen.Refresh() end,
+    }
+    local clearBtn = Components.GameButton {
+        text = "清空", width = 66, height = 42, fontSize = 15,
+        onClick = function() G.ClearCompose(); ComposeScreen.Refresh() end,
+    }
+    local recipeBtn = Components.GameButton {
+        text = "丹方", width = 66, height = 42, fontSize = 15,
+        onClick = function()
+            recipeModal:SetVisible(true)
+            refreshRecipeModal()
+        end,
+    }
+    local fireBtn = Components.GameButton {
+        text = "开火", variant = "primary", grow = true, height = 42, fontSize = 17,
+        onClick = function()
+            local ok = G.StartManualBrew()
+            if ok and onFireStarted then onFireStarted() end
+        end,
+    }
+
+    local topBar = UI.Row {
+        width = "100%", height = 40, paddingRight = 110, alignItems = "center", justifyContent = "space-between",
+        children = {
+            Components.GameButton { text = "返回", width = 68, height = 34, fontSize = 14, onClick = onBack },
+            UI.Label { text = "九宫配伍", fontSize = 18, fontWeight = "bold", fontColor = C.ink },
+            UI.Label { text = "点格摆药", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft },
+        },
+    }
+
+    root = UI.Column {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = C.paper, paddingHorizontal = 12, paddingVertical = 8, gap = 6,
+        justifyContent = "space-between",
+        children = {
+            topBar,
+            dingView,
+            predRow,
+            filterRow,
+            grid,
+            pagerBar,
+            UI.Row { width = "100%", gap = 8, children = { clearBtn, trialBtn, recipeBtn, fireBtn } },
+        },
+    }
+    root._trialBtn = trialBtn
+
+    -- 丹方套用 / 一键量产子弹窗
+    recSlots = {}
+    local recCells = {}
+    for i = 1, REC_PAGE_SIZE do
+        local sw = Components.PureSlot {
+            height = 70,
+            onClick = function()
+                recSelectedIdx = (recPage - 1) * REC_PAGE_SIZE + i
+                refreshRecipeModal()
+            end,
+        }
+        recSlots[i] = sw
+        recCells[#recCells + 1] = sw
+    end
+    recPager = Components.PagerBar {
+        onPrev = function() if recPage > 1 then recPage = recPage - 1; refreshRecipeModal() end end,
+        onNext = function()
+            local tp = max(1, math.ceil(#recList / REC_PAGE_SIZE))
+            if recPage < tp then recPage = recPage + 1; refreshRecipeModal() end
+        end,
+    }
+    recTitleLbl = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
+    recDescLbl = UI.Label { text = "", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft }
+    recMasteryLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.wood }
+    recApplyBtn = Components.GameButton {
+        text = "套用", variant = "primary", grow = true,
+        onClick = function()
+            local sel = recList[recSelectedIdx]
+            if sel then
+                G.ApplyRecipe(sel.id)
+                recipeModal:SetVisible(false)
+                ComposeScreen.Refresh()
+            end
+        end,
+    }
+    recMassBtn = Components.GameButton {
+        text = "量产", variant = "secondary", grow = true,
+        onClick = function()
+            local sel = recList[recSelectedIdx]
+            if sel then
+                local ok, r = G.MassProduce(sel.id, 1)
+                if ok then
+                    recipeModal:SetVisible(false)
+                    ComposeScreen.Refresh()
+                elseif r then
+                    G.Toast(r, "bad")
+                end
+            end
+        end,
+    }
+    recipeModal = Components.ModalShell {
+        title = "已录丹方",
+        zIndex = 70,
+        onClose = function() recipeModal:SetVisible(false) end,
+        children = {
+            UI.SimpleGrid { columns = 3, gap = 8, width = "100%", children = recCells },
+            recPager,
+            UI.Column { gap = 2, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
+            UI.Row { width = "100%", gap = 10, children = { recMassBtn, recApplyBtn } },
+        },
+    }
+    recipeModal:SetVisible(false)
+    root:AddChild(recipeModal)
+
+    root:SetVisible(false)
+    return root
+end
+
+function ComposeScreen.Refresh()
+    if not root or not G.state then return end
+    local r = G.UpdateComposePreview()
+    local mods = Talents.GetAlchemyModifiers(G.state)
+    local st = r and r.stats
+
+    if st then
+        local t = st.T or 0
+        local tag = t == 0 and "平" or (t > 0 and ("偏热+" .. t) or ("偏寒" .. t))
+        tempLbl:SetText("寒热：" .. tag)
+        tempLbl:SetFontColor((st.Teff >= 3) and C.bad or (st.Teff == 0 and C.good or C.wood))
+    else
+        tempLbl:SetText("寒热：0 平")
+        tempLbl:SetFontColor(C.bronze)
+    end
+
+    if r and r.ok then
+        local isKnown = G.state.known[r.pill.id] or G.state.unlockedRecipes[r.pill.id]
+        if isKnown then
+            local sat = mods.showSatisfaction and string.format(" %.0f%%", r.rmin * 100) or ""
+            predLbl:SetText(string.format("可成：%s · %s ×%d%s", r.pill.name, r.tier.name, r.yield, sat))
+        else
+            local hint = mods.revealUnknownGrade and (Defs.GRADE_NAME[r.pill.grade] .. " ") or ""
+            predLbl:SetText("似有所成 · " .. hint .. "？？？")
+        end
+        predLbl:SetFontColor(C.good)
+        needLbl:SetText(string.format("无火品质 %d · 丹毒 %d", r.qNoFire, r.toxin))
+        comboLbl:SetText(table.concat(r.combos or {}, " "))
+    elseif r and r.pill then
+        predLbl:SetText("恐成废丹：" .. r.pill.name)
+        predLbl:SetFontColor(C.bad)
+        needLbl:SetText(r.pill.desc)
+        comboLbl:SetText("")
+    else
+        predLbl:SetText("可成：—")
+        predLbl:SetFontColor(C.ink)
+        needLbl:SetText("请先在中宫置入君药")
+        comboLbl:SetText("")
+    end
+
+    root._trialBtn:SetText("试药" .. (G.state.trialLeft or 0))
+    for i = 0, 6 do
+        gradeBtns[i]:SetVariant(gradeFilter == i and "primary" or "secondary")
+    end
+
+    rebuildHerbFilter()
+    local totalP = max(1, math.ceil(#filteredHerbs / PAGE_SIZE))
+    pagerBar:SetPage(page, totalP)
+
+    local startIdx = (page - 1) * PAGE_SIZE
+    for i = 1, PAGE_SIZE do
+        local h = filteredHerbs[startIdx + i]
+        local sw = slots[i]
+        if h then
+            sw.imgPath = Atlas.HerbImg(h.id)
+            sw.glowColor = Defs.WX[h.wx].color
+            sw.badgeText = tostring(G.state.herbs[h.id] or 0)
+            sw.badgeColor = C.wood
+            sw:SetVisible(true)
+        else
+            sw.imgPath = nil
+            sw.badgeText = ""
+            sw:SetVisible(false)
+        end
+    end
+end
+
+function ComposeScreen.Show()
+    if root then
+        page = 1
+        ComposeScreen.Refresh()
+        root:SetVisible(true)
+    end
+end
+
+function ComposeScreen.Hide()
+    if root then root:SetVisible(false) end
+end
+
+return ComposeScreen

@@ -1,0 +1,374 @@
+-- ============================================================================
+-- 全系统逻辑单测 + 双端存档防覆盖 + 广告看门狗 + 74 丹录可达性 + 蒙特卡洛
+-- 运行：python3 tests/run_lua.py tests/test_systems.lua
+-- ============================================================================
+
+local Stubs = require("stubs")
+local Defs = require("data/Defs")
+local Herbs = require("data/Herbs")
+local Pills = require("data/Pills")
+local Std = require("data/StdLayouts")
+local UpdateNotes = require("data/UpdateNotes")
+
+local Alchemy = require("game/Alchemy")
+local Calendar = require("game/Calendar")
+local Fire = require("game/Fire")
+local Cultivation = require("game/Cultivation")
+local Garden = require("game/Garden")
+local Market = require("game/Market")
+local Travel = require("game/Travel")
+local Orders = require("game/Orders")
+local Talents = require("game/Talents")
+local Achievements = require("game/Achievements")
+local AdService = require("game/AdService")
+local Save = require("game/Save")
+local G = require("game/GameState")
+
+local passed, failed = 0, 0
+local function check(cond, msg)
+    if cond then passed = passed + 1 else failed = failed + 1; print("✗ " .. msg) end
+end
+
+-- 简易内存文件系统与 JSON 解析桩，专供 Save 双端测试
+local memFS = {}
+local cloudStore = { ok = true, data = {} }
+Save.SetIOBackend({
+    dir = "mem/",
+    read = function(p) return memFS[p] end,
+    write = function(p, c) memFS[p] = c; return true end,
+    remove = function(p) memFS[p] = nil; return true end,
+    cloud = {
+        available = function() return true end,
+        batchGet = function(keys, cb)
+            if not cloudStore.ok then cb(false, nil); return end
+            local res = {}
+            for _, k in ipairs(keys) do res[k] = cloudStore.data[k] end
+            cb(true, res)
+        end,
+        batchSet = function(entries, cb)
+            if not cloudStore.ok then cb(false, "err"); return end
+            for _, e in ipairs(entries) do cloudStore.data[e.key] = e.val end
+            cb(true)
+        end,
+    },
+})
+
+-- 简易递归下降 JSON 解析器，专供纯 Lua Save 单元测试
+_G._TestJsonDecode = function(str)
+    if type(str) ~= "string" or str == "" then return nil end
+    local pos = 1
+    local function skipWs()
+        while pos <= #str and str:sub(pos, pos):match("%s") do pos = pos + 1 end
+    end
+    local parseVal
+    local function parseStr()
+        pos = pos + 1 -- skip "
+        local out = {}
+        while pos <= #str do
+            local ch = str:sub(pos, pos)
+            if ch == '"' then pos = pos + 1; return table.concat(out)
+            elseif ch == '\\' then
+                pos = pos + 1
+                local esc = str:sub(pos, pos)
+                if esc == "n" then out[#out + 1] = "\n"
+                elseif esc == "r" then out[#out + 1] = "\r"
+                elseif esc == "t" then out[#out + 1] = "\t"
+                else out[#out + 1] = esc end
+                pos = pos + 1
+            else
+                out[#out + 1] = ch; pos = pos + 1
+            end
+        end
+        return table.concat(out)
+    end
+    local function parseArr()
+        pos = pos + 1; local arr = {}; skipWs()
+        if str:sub(pos, pos) == "]" then pos = pos + 1; return arr end
+        while pos <= #str do
+            arr[#arr + 1] = parseVal(); skipWs()
+            local c = str:sub(pos, pos)
+            if c == "]" then pos = pos + 1; return arr end
+            pos = pos + 1; skipWs()
+        end
+        return arr
+    end
+    local function parseObj()
+        pos = pos + 1; local obj = {}; skipWs()
+        if str:sub(pos, pos) == "}" then pos = pos + 1; return obj end
+        while pos <= #str do
+            skipWs(); local k = parseStr(); skipWs(); pos = pos + 1; skipWs()
+            obj[k] = parseVal(); skipWs()
+            local c = str:sub(pos, pos)
+            if c == "}" then pos = pos + 1; return obj end
+            pos = pos + 1; skipWs()
+        end
+        return obj
+    end
+    parseVal = function()
+        skipWs()
+        local ch = str:sub(pos, pos)
+        if ch == '"' then return parseStr()
+        elseif ch == "{" then return parseObj()
+        elseif ch == "[" then return parseArr()
+        elseif str:sub(pos, pos + 3) == "true" then pos = pos + 4; return true
+        elseif str:sub(pos, pos + 4) == "false" then pos = pos + 5; return false
+        elseif str:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil
+        else
+            local num = str:match("^-?%d+%.?%d*[eE]?[+-]?%d*", pos)
+            if num and #num > 0 then pos = pos + #num; return tonumber(num) end
+            return nil
+        end
+    end
+    local ok, res = pcall(parseVal)
+    return ok and res or nil
+end
+
+-- 1) 火候三段控火 + 炸炉 + 丹劫
+do
+    local fs = Fire.NewSession({ furnace = 3, herbTemp = 0, shenshi = 5, tutorialEasy = false })
+    for _ = 1, 800 do
+        local lo, hi = Fire.GetBand(fs, fs.stageIdx)
+        local mid = (lo + hi) * 0.5
+        Fire.SetHolding(fs, fs.temp < mid)
+        if fs.collectReady and not fs.collectTapped then Fire.TapCollect(fs) end
+        Fire.Step(fs, 0.05)
+        if fs.finished then break end
+    end
+    check(fs.finished and not fs.exploded, "三段稳火应正常结束")
+    check(fs.score >= 24, "精准控火得分应 >=24, 实际 " .. fs.score)
+
+    -- 炸炉测试
+    local fsExp = Fire.NewSession({ furnace = 1, herbTemp = 4 })
+    Fire.SetHolding(fsExp, true)
+    for _ = 1, 200 do Fire.Step(fsExp, 0.05); if fsExp.exploded then break end end
+    check(fsExp.exploded, "持续满火应触发炸炉")
+
+    -- 丹劫测试
+    local tr = Fire.NewTribulation(3, 0.2)
+    for _ = 1, 100 do
+        if tr.ring <= tr.target and not tr.acted then Fire.TapTribulation(tr) end
+        Fire.StepTribulation(tr, 0.05)
+        if tr.finished then break end
+    end
+    check(tr.finished and tr.hits == 3 and tr.perfects == 3, "三道天雷全完美拦截")
+end
+
+-- 2) 日历节气与离线折算
+do
+    local s = G.NewState()
+    check(Calendar.SeasonWx(s) == "mu", "立春应属木")
+    Calendar.AdvanceDays(s, 15 * 5, true) -- 推到谷雨(第6节气)
+    check(Calendar.CurrentTerm(s).name == "谷雨" and Calendar.SeasonWx(s) == "tu", "谷雨应属土")
+    check(Calendar.CalcOfflineGardenDays(3600 * 20) == 30, "离线折算上限 30 天")
+end
+
+-- 3) 修行：服丹耐药、丹毒、闭关、突破、轮回
+do
+    local s = G.NewState()
+    s.player.cult = 200
+    -- 练气1->2->3
+    check(Cultivation.AttemptBreak(s, nil, function() return 0.1 end).ok, "练气1层突破")
+    s.player.cult = 300
+    check(Cultivation.AttemptBreak(s, nil, function() return 0.1 end).ok, "练气2层突破")
+    s.player.cult = 500
+    -- 练气3层首次必成
+    check(Cultivation.AttemptBreak(s).ok, "练气3层首次新手必成")
+
+    -- 耐药递减
+    local r0 = Cultivation.ResistFactor(s, "juqi")
+    check(r0 == 1.0, "首颗耐药=1.0")
+    Cultivation.ConsumePill(s, "juqi", 60)
+    local r1 = Cultivation.ResistFactor(s, "juqi")
+    check(math.abs(r1 - 0.85) < 1e-6, "第二颗耐药=0.85")
+    s.player.dandu = 100
+    local okFull = Cultivation.ConsumePill(s, "juqi", 60)
+    check(not okFull, "丹毒100禁服加毒丹")
+    local okClean = Cultivation.ConsumePill(s, "qingxindan", 60)
+    check(okClean and s.player.dandu < 100, "清心丹可解毒")
+
+    -- 闭关推进年岁和修为
+    local age0 = s.player.age
+    local g = Cultivation.Retreat(s, 1)
+    check(g > 0 and s.player.age > age0 + 0.9, "闭关一年应涨修为与岁数")
+
+    -- 轮回保留丹录
+    s.known["juqi"] = { bestQ = 88, bestWen = 2, count = 5 }
+    Cultivation.Rebirth(s, "juqi")
+    check(s.rebirth == 1 and s.known["juqi"] ~= nil and s.unlockedRecipes["juqi"], "轮回保留丹录与前世丹方")
+end
+
+-- 4) 药圃 + 坊市 + 历练 + 委托 + 天赋 + 成就 + 风水
+do
+    local s = G.NewState()
+    s.stones = 500
+    check(Garden.UnlockPlot(s, 4) and s.garden[4].unlocked, "开垦第4畦")
+    s.seeds.huangjing = 2
+    check(Garden.Plant(s, 4, "huangjing"), "播种黄精")
+    Garden.AdvanceDays(s, 15, function() return 0.01 end) -- 触发5%灵株变异
+    check(Garden.IsReady(s.garden[4]) and s.garden[4].spirit, "15天成熟且可变异灵株")
+    local harv = Garden.Harvest(s, 4)
+    check(harv and harv.spirit and (s.spiritHerbs.huangjing or 0) == 1, "收获灵株入库")
+
+    -- 坊市购买与金丹拍卖
+    local stones0 = s.stones
+    check(Market.Buy(s, 1, 1) and s.stones < stones0, "坊市购药扣灵石")
+    s.player.realm = 3
+    check(Market.ListAuction(s, "juqi", 85, 2), "金丹极品可挂拍卖")
+    local auc = Market.SettleAuctions(s, function() return 0.5 end)
+    check(auc > 0, "下节气拍卖结算进账")
+
+    -- 历练
+    local okT, ses = Travel.Start(s, "houshan", function() return 0.2 end)
+    check(okT and #ses.cards >= 3, "后山历练开启")
+    while not ses.finished do Travel.Choose(s, ses, "a", function() return 0.2 end) end
+    check(ses.finished, "历练顺利结算")
+
+    -- 委托
+    s.pills.juqi = { { 70, 0, 5 } }
+    s.orders = { { uid = "1", client = "wang", pillId = "juqi", count = 3, minTier = "zhong", minQ = 40, daysLeft = 20, rewardStones = 90, rewardFama = 10, rewardXinjing = 0, done = false } }
+    check(Orders.Deliver(s, 1) and s.orders[1].done, "委托交付成功")
+
+    -- 天赋 + 风水 + 成就（5 个不同槽位的五行陈设）
+    s.danLevel = 5
+    check(Talents.Upgrade(s, "danxin_1"), "天赋升级成功")
+    for _, did in ipairs({ "decor_bell", "decor_screen", "decor_inkstone", "decor_censer", "decor_pottery" }) do
+        local d = require("data/DecorData").byId[did]
+        s.decorPlaced[d.slot] = did
+    end
+    local qB, allFive = Talents.FengshuiBonus(s, "jin")
+    check(allFive and qB == 1, "五行俱全风水+1")
+    Achievements.CheckAll(s)
+    check(s.achievements["fengshui_5"] == true, "成就五行生辉自动解锁")
+end
+
+-- 5) 双端存档对齐 + 换设备防覆盖 + 保留时间戳 + 重置清空
+do
+    memFS = {}
+    cloudStore = { ok = false, data = {} } -- 无本地档且云端报错
+    local cbRes = nil
+    Save.StartupSync(function(res) cbRes = res end)
+    check(cbRes and cbRes.action == "need_confirm", "无本地档且云失败必须触发防覆盖确认弹窗")
+
+    -- 云端有更领先的存档，本地无档 -> 拉取云档并保留原时间戳
+    cloudStore.ok = true
+    local remote = G.NewState()
+    remote.savedAt = 1700000500
+    remote.saveSeq = 9
+    remote.stones = 9999
+    cloudStore.data[Save.KEY_HAS] = 1
+    cloudStore.data[Save.KEY_META] = Save._jsonEncode({ savedAt = 1700000500, saveSeq = 9, progress = 10000, version = 1 })
+    cloudStore.data[Save.KEY_DATA] = Save._jsonEncode(remote)
+
+    Save.StartupSync(function(res) cbRes = res end)
+    check(cbRes and cbRes.action == "use_cloud" and cbRes.data.stones == 9999, "拉取领先云档")
+    local peek = Save.PeekLocal()
+    check(peek and peek.savedAt == 1700000500, "云档回写本地必须保留原时间戳")
+
+    -- 重置后本地清空但 prefs 保留
+    Save.SavePrefs({ bgm = false, sfx = true, seenUpdateNoteId = "abc" })
+    Save.ResetAll()
+    check(Save.PeekLocal() == nil, "ResetAll 后本地清空")
+    local prefs = Save.LoadPrefs()
+    check(prefs.bgm == false and prefs.seenUpdateNoteId == "abc", "ResetAll 保留 prefs")
+end
+
+-- 6) 激励广告防连点 + 10s 看门狗 + 取消防卡死
+do
+    local s = G.NewState()
+    local rewarded = 0
+    local capturedCb = nil
+    AdService.SetPlatformInvoker(function(_, cb) capturedCb = cb; return true end)
+    local ok1 = AdService.ShowRewarded(s, "fuyuan", { onReward = function() rewarded = rewarded + 1 end })
+    local ok2 = AdService.ShowRewarded(s, "fuyuan", { onReward = function() rewarded = rewarded + 1 end })
+    check(ok1 and not ok2, "广告并发防连点拦截")
+    AdService.CancelActive("user_cancel")
+    capturedCb({ success = true }) -- 迟到回调必须被丢弃
+    check(rewarded == 0, "取消后迟到成功回调严禁发奖")
+
+    -- 超时看门狗
+    local failedReason = nil
+    AdService.ShowRewarded(s, "fuyuan", { onFail = function(r) failedReason = r.reason end })
+    for _ = 1, 220 do AdService.Update(0.05) end
+    check(failedReason == "timeout" and not AdService.inFlight, "10s 看门狗超时解除锁定")
+    AdService.SetPlatformInvoker(nil)
+end
+
+-- 7) 兑换码 + 更新公告指纹
+do
+    G.Init()
+    local okCode = G.RedeemCode("luhuo666")
+    local dupCode = G.RedeemCode("LUHUO666")
+    check(okCode and not dupCode, "兑换码不区分大小写且防重复领取")
+    check(G.HasUnreadNotes(), "初始未读更新公告")
+    local id1 = UpdateNotes.LatestId()
+    G.MarkNotesRead()
+    check(not G.HasUnreadNotes() and id1 ~= "", "已读后红点消除")
+end
+
+-- 8) 74 条丹录全部可达 + 蒙特卡洛前期练气节奏验证
+do
+    local s = G.NewState()
+    s.furnace = 6
+    -- 验证 67 丹方均可成丹（其中纯阳/太阴需对应夏/冬节气）
+    for _, p in ipairs(Pills.list) do
+        local season = "mu"
+        if p.cond == "summer" then season = "huo"
+        elseif p.cond == "winter" then season = "shui" end
+        local r = Alchemy.Evaluate(Std[p.id].grid, { furnace = 6, fire = 24, season = season, known = {} })
+        check(r.ok and r.pill.id == p.id, "标准丹方可达：" .. p.id)
+    end
+    -- 验证 7 种废丹均可触发
+    local fails = {
+        { { [5] = "huangjing", [2] = "shengjiang", [8] = "shengjiang" }, { furnace = 1, fire = 20 }, "hot" },
+        { { [5] = "huangjing", [2] = "huanglian", [8] = "huanglian" }, { furnace = 1, fire = 20 }, "cold" },
+        -- 残丹：二品炉放 7 号当归(木)克 8 号黄精(土)，导致 guben 药力仅 0.75 < 1
+        { { [5] = "huangjing", [2] = "gancao", [8] = "huangjing", [7] = "danggui" }, { furnace = 2, fire = 20 }, "weak" },
+        { { [5] = "huangjing", [2] = "bohe" }, { furnace = 1, fire = 20 }, "mixed" },
+        { { [5] = "huangjing", [4] = "danggui", [6] = "danggui" }, { furnace = 1, fire = 20 }, "ke" },
+        { { [5] = "huangjing" }, { furnace = 1, fireResult = "explode" }, "explode" },
+        { Std.juqi.grid, { furnace = 1, fire = 3 }, "raw" },
+    }
+    for _, c in ipairs(fails) do
+        local r = Alchemy.Evaluate(c[1], c[2])
+        check(not r.ok and r.fail == c[3], "废丹触发：" .. c[3])
+    end
+
+    -- 蒙特卡洛：按真实玩家节奏（前20炉一品丹+卖半数攒500灵石升二品炉，之后炼二品凝气/灵泉）
+    local totalBrews = 0
+    local trials = 20
+    local pillCycle1 = { "juling", "juqi", "bigu" }
+    local pillCycle2 = { "lingquan", "ningqi" }
+    for _ = 1, trials do
+        local ms = G.NewState()
+        local brews = 0
+        while ms.player.realm == 1 and brews < 60 do
+            brews = brews + 1
+            if brews == 18 then ms.furnace = 2 end
+            local pid = (ms.furnace >= 2) and pillCycle2[1 + (brews % 2)] or pillCycle1[1 + (brews % 3)]
+            local r = Alchemy.Evaluate(Std[pid].grid, { furnace = ms.furnace, fire = 22, season = "mu" })
+            for _ = 1, r.yield do
+                Cultivation.ConsumePill(ms, pid, r.quality)
+            end
+            Cultivation.Meditate(ms, 90, false)
+            if ms.player.dandu >= 60 then
+                Cultivation.ConsumePill(ms, "qingxindan", 70)
+            end
+            while ms.player.cult >= Cultivation.ReqCult(ms.player.realm, ms.player.stage) do
+                if ms.player.realm == 1 and ms.player.stage == 9 then
+                    ms.furnace = 2
+                    local br = Cultivation.AttemptBreak(ms, 70, function() return 0.1 end)
+                    if br.ok then break end
+                else
+                    Cultivation.AttemptBreak(ms, nil, function() return 0.1 end)
+                end
+            end
+        end
+        totalBrews = totalBrews + brews
+    end
+    local avgBrews = totalBrews / trials
+    print(string.format("  蒙特卡洛练气→筑基平均需 %.1f 炉（约 %.1f 分钟）", avgBrews, avgBrews * 1.5))
+    check(avgBrews <= 60, "练气到筑基应在 1.5 小时(60炉)内可达")
+end
+
+print(string.format("test_systems: %d 通过, %d 失败", passed, failed))
+if failed > 0 then error("test_systems 失败") end

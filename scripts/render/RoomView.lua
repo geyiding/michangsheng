@@ -10,10 +10,12 @@
 local UI = require("urhox-libs/UI")
 local Theme = require("ui/Theme")
 local Icons = require("ui/Icons")
+local Atlas = require("ui/Atlas")
 local Iso = require("render/Iso")
 local Herbs = require("data/Herbs")
 local Defs = require("data/Defs")
-local D = require("game/DemoState")
+local DecorData = require("data/DecorData")
+local D = require("game/GameState")
 
 local P, Box, Quad = Iso.P, Iso.Box, Iso.Quad
 local col = Theme.nvg
@@ -207,10 +209,10 @@ end
 function RoomView:RefreshCells()
     local cc = self.cellCol
     for i = 1, 9 do cc[i] = false end
-    local b = D.state.brew
-    if b.active and b.result and b.result.stats then
+    local grid = D.compose and D.compose.grid
+    if grid then
         for i = 1, 9 do
-            local h = b.result.stats.herbs[i]
+            local h = grid[i] and Herbs.byId[grid[i]]
             if h then cc[i] = Defs.WX[h.wx].color end
         end
     end
@@ -299,11 +301,126 @@ local function cloud(nvg, x, y, s, flip)
     nvgStrokeColor(nvg, col(K.cloudLine)); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
 end
 
+-- 手绘底图 bg_room_empty.png 对应的归一化热点坐标（0~1 屏幕坐标，主体位于 14%~68% 高度带）
+local TEX_HOTSPOTS = {
+    door    = { bx = 0.89, by = 0.44, tx = 0.88, ty = 0.41, r = 0.09 },
+    cabinet = { bx = 0.55, by = 0.36, tx = 0.53, ty = 0.23, r = 0.11 },
+    shelf   = { bx = 0.72, by = 0.38, tx = 0.72, ty = 0.27, r = 0.08 },
+    desk    = { bx = 0.25, by = 0.45, tx = 0.24, ty = 0.32, r = 0.10 },
+    ding    = { bx = 0.67, by = 0.51, tx = 0.77, ty = 0.50, r = 0.13 },
+    cushion = { bx = 0.28, by = 0.66, tx = 0.27, ty = 0.62, r = 0.08 },
+    cat     = { bx = 0.82, by = 0.67, r = 0.07 },
+}
+
+local DECOR_SLOT_TEX = {
+    slot_wall  = { x = 0.37, y = 0.26, w = 0.12 },
+    slot_table = { x = 0.43, y = 0.59, w = 0.11 },
+    slot_floor = { x = 0.13, y = 0.55, w = 0.14 },
+    slot_desk  = { x = 0.22, y = 0.45, w = 0.10 },
+    slot_door  = { x = 0.86, y = 0.56, w = 0.12 },
+}
+
+function RoomView:RenderTexturedRoom(nvg, l, t, st)
+    -- 按 Cover 比例计算背景实际映射矩形，保证各分辨率(360x667 / 390x844)下物件与热区完全对齐
+    local bgId = Atlas.Get(nvg, "image/bg/bg_room_empty.png")
+    local iw, ih = _G.nvgImageSize(nvg, bgId)
+    local s = max(l.w / iw, l.h / ih)
+    local dw, dh = iw * s, ih * s
+    local dx, dy = l.x + (l.w - dw) * 0.5, l.y + (l.h - dh) * 0.5
+    local paint = _G.nvgImagePattern(nvg, dx, dy, dw, dh, 0, bgId, 1.0)
+    nvgBeginPath(nvg); nvgRect(nvg, l.x, l.y, l.w, l.h)
+    nvgFillPaint(nvg, paint); nvgFill(nvg)
+
+    -- 炉品>=2 升级后才在原炉台坐标精准覆盖更高阶方鼎（1品直接复用背景图自带绿铜方鼎，零重影）
+    local dingLv = (D.state and D.state.furnace) or 1
+    if dingLv >= 2 then
+        local dW = dw * 0.26
+        local dX = dx + dw * 0.67 - dW * 0.5
+        local dY = dy + dh * 0.495 - dW * 0.52
+        Atlas.DrawContain(nvg, "image/prop/ding_" .. dingLv .. ".png", dX, dY, dW, dW, 1.0)
+    end
+
+    -- 炉火呼吸暖光（随炉况变化）
+    local hot = (st == "brewing") and 1.0 or ((st == "ready") and 0.85 or 0.5)
+    local fx, fy = dx + dw * 0.61, dy + dh * 0.625
+    local gr = dw * (0.09 + 0.04 * hot)
+    nvgBeginPath(nvg); nvgCircle(nvg, fx, fy, gr)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, fx, fy, gr * 0.1, gr, col(K.fireHi, 0.38 * hot * (0.88 + 0.12 * sin(t * 9))), col(K.fire, 0)))
+    nvgFill(nvg)
+
+    -- 丹房五行陈设精灵（按槽位摆入真实物品）
+    local placed = D.state and D.state.decorPlaced or {}
+    for slotId, decorId in pairs(placed) do
+        local dec = DecorData.byId[decorId]
+        local sp = DECOR_SLOT_TEX[slotId]
+        if dec and sp then
+            local sw = dw * sp.w
+            Atlas.DrawContain(nvg, dec.image, dx + dw * sp.x - sw * 0.5, dy + dh * sp.y - sw * 0.5, sw, sw, 1.0)
+        end
+    end
+
+    -- 竖排热区牌子与热点同步
+    local w, h = 24, 40
+    for i = 1, #HOTSPOTS do
+        local hs = HOTSPOTS[i]
+        local tp = TEX_HOTSPOTS[hs.id]
+        if tp then
+            hs.bx, hs.by, hs.br = dx + dw * tp.bx, dy + dh * tp.by, dw * tp.r
+            if hs.tag and tp.tx then
+                local ax, ay = dx + dw * tp.tx, dy + dh * tp.ty
+                local isDing = hs.id == "ding"
+                local hotTag = isDing and st == "ready"
+                local bob = hotTag and (abs(sin(t * 4)) * -6) or (sin(t * 1.5 + i) * 1.5)
+                local x, y = ax - w * 0.5, ay - h + bob
+                hs.tx, hs.ty, hs.tw, hs.th = ax - 22, y - 4, 44, h + 8
+                line(nvg, ax, y + h, ax, ay + 6, col(K.tagLine, 0.45), 1)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, x, y, w, h, 4)
+                nvgFillColor(nvg, col(hotTag and K.goldHi or K.tagBg)); nvgFill(nvg)
+                nvgStrokeColor(nvg, col(hotTag and K.tagGold or K.tagLine)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 14)
+                nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+                nvgFillColor(nvg, col(hotTag and K.ink or K.tagLine))
+                nvgText(nvg, ax, y + h * 0.3, hotTag and READY_C1 or hs.c1)
+                nvgText(nvg, ax, y + h * 0.72, hotTag and READY_C2 or hs.c2)
+            end
+        end
+    end
+
+    -- 摸猫飘爱心粒子（局部屏幕坐标）
+    if self.catPet > 0 then
+        local cx, cy = dx + dw * TEX_HOTSPOTS.cat.bx, dy + dh * TEX_HOTSPOTS.cat.by - 20
+        local prog = 1 - self.catPet / 1.6
+        for k = 1, 3 do
+            local hx = cx + sin(t * 3 + k * 2) * 12
+            local hy = cy - prog * 36 - k * 10
+            local s = 5
+            nvgBeginPath(nvg)
+            nvgMoveTo(nvg, hx, hy + s)
+            nvgBezierTo(nvg, hx - s * 2, hy - s * 0.5, hx - s * 0.6, hy - s * 2, hx, hy - s * 0.6)
+            nvgBezierTo(nvg, hx + s * 0.6, hy - s * 2, hx + s * 2, hy - s * 0.5, hx, hy + s)
+            nvgFillColor(nvg, col(K.lanternHi, max(0, 1 - prog))); nvgFill(nvg)
+        end
+    end
+end
+
 -- ---------------------------------------------------------------------------
 -- Render
 -- ---------------------------------------------------------------------------
 function RoomView:Render(nvg)
     local l = self:GetAbsoluteLayout()
+    local t = self.t
+    local st = self.lastState
+
+    if Atlas.Get(nvg, "image/bg/bg_room_empty.png") then
+        self:RenderTexturedRoom(nvg, l, t, st)
+        local rp = self.ripple
+        if rp.t < 1 then
+            nvgBeginPath(nvg); nvgCircle(nvg, rp.x, rp.y, 8 + rp.t * 26)
+            nvgStrokeColor(nvg, col(K.gold, 1 - rp.t)); nvgStrokeWidth(nvg, 2); nvgStroke(nvg)
+        end
+        return
+    end
+
     local bandY, bandH = l.y + l.h * 0.16, l.h * 0.6
     if self.stage then
         local s = self.stage:GetAbsoluteLayout()
@@ -316,8 +433,6 @@ function RoomView:Render(nvg)
     local totalH = (N + WH) * tw * 0.5
     local oy = bandY + (bandH - totalH) * 0.5 + WH * tw * 0.5
     Iso.Setup(ox, oy, tw)
-    local t = self.t
-    local st = self.lastState
 
     self:DrawBackdrop(nvg, l, oy, tw, t)
     self:DrawFloor(nvg, tw, t)

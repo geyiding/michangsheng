@@ -7,6 +7,7 @@
 
 local UI = require("urhox-libs/UI")
 local Theme = require("ui/Theme")
+local Atlas = require("ui/Atlas")
 
 local Icons = {}
 local C = Theme.C
@@ -60,11 +61,14 @@ end
 Icons.shades = shades
 
 -- ---------------------------------------------------------------------------
--- 丹药：圆丹 + 高光 + 丹纹（wen 圈）+ 品质光晕；locked 时画暗剪影
+-- 丹药：优先使用手绘贴图（image/pill/<id>.png），未加载时走程序化圆丹
 -- ---------------------------------------------------------------------------
-function Icons.Pill(nvg, cx, cy, r, c, glowC, wen, locked, t)
+function Icons.Pill(nvg, cx, cy, r, c, glowC, wen, locked, t, pillId)
     t = t or 0
     if locked then
+        if pillId and Atlas.DrawContain(nvg, Atlas.PillImg(pillId), cx - r * 1.15, cy - r * 1.15, r * 2.3, r * 2.3, 0.22) then
+            return
+        end
         circle(nvg, cx, cy, r, col(C.inkFaint, 0.35))
         circle(nvg, cx - r * 0.3, cy - r * 0.3, r * 0.25, col(C.white, 0.18))
         return
@@ -73,6 +77,14 @@ function Icons.Pill(nvg, cx, cy, r, c, glowC, wen, locked, t)
         nvgBeginPath(nvg); nvgCircle(nvg, cx, cy, r * 1.6)
         nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, r * 0.6, r * 1.6, col(glowC, 0.55 + 0.15 * sin(t * 3)), col(glowC, 0)))
         nvgFill(nvg)
+    end
+    if pillId and Atlas.DrawContain(nvg, Atlas.PillImg(pillId), cx - r * 1.15, cy - r * 1.15, r * 2.3, r * 2.3, 1.0) then
+        for i = 1, min(wen or 0, 3) do
+            nvgBeginPath(nvg)
+            nvgEllipse(nvg, cx, cy, r * (0.8 + i * 0.12), r * (0.28 + i * 0.05))
+            stroke(nvg, col(C.gold, 0.75), 1.2)
+        end
+        return
     end
     ellipse(nvg, cx, cy + r * 0.92, r * 0.8, r * 0.22, col(K.shadow))
     local sh = shades(c)
@@ -350,11 +362,65 @@ DRAW.fire = function(nvg, x, y, s, t)
     ellipse(nvg, x, y + r * 0.4, r * 0.38, r * 0.45, col(K.fireHi))
 end
 
+-- 新增系统图标程序化兜底
+DRAW.cult = function(nvg, x, y, s)
+    circle(nvg, x, y, s * 0.36, col(C.gold))
+    circle(nvg, x, y, s * 0.2, col(C.paper))
+end
+DRAW.fame = function(nvg, x, y, s)
+    rrect(nvg, x - s * 0.32, y - s * 0.38, s * 0.64, s * 0.76, s * 0.1, col(C.cinnabar))
+end
+DRAW.recipe = function(nvg, x, y, s) DRAW.scroll(nvg, x, y, s) end
+DRAW.fragment = function(nvg, x, y, s)
+    rrect(nvg, x - s * 0.32, y - s * 0.36, s * 0.64, s * 0.72, s * 0.06, col(K.paper))
+end
+DRAW.seed = function(nvg, x, y, s) DRAW.sprout(nvg, x, y, s) end
+DRAW.spring = function(nvg, x, y, s)
+    circle(nvg, x, y, s * 0.36, col(K.stone))
+end
+DRAW.talent = function(nvg, x, y, s)
+    circle(nvg, x, y, s * 0.34, col(K.bronze))
+end
+DRAW.achieve = function(nvg, x, y, s)
+    rrect(nvg, x - s * 0.34, y - s * 0.34, s * 0.68, s * 0.68, s * 0.12, col(C.cinnabar))
+end
+DRAW.tribulation = function(nvg, x, y, s)
+    circle(nvg, x, y, s * 0.36, col(C.gold))
+end
+DRAW.dandu = function(nvg, x, y, s)
+    circle(nvg, x, y, s * 0.34, col(K.lotusLo))
+end
+
 Icons.DRAW = DRAW
 
+local ICON_TEXTURE_MAP = {
+    avatar = "image/portrait/hero_calm.png",
+}
+
 function Icons.Draw(nvg, kind, cx, cy, size, t)
+    if not kind then return end
+    local texPath = ICON_TEXTURE_MAP[kind] or ("image/ui/icon_" .. kind .. ".png")
+    if Atlas.DrawContain(nvg, texPath, cx - size * 0.5, cy - size * 0.5, size, size, 1.0) then
+        return
+    end
     local f = DRAW[kind]
     if f then f(nvg, cx, cy, size, t) end
+end
+
+function Icons.Herb(nvg, herbId, x, y, w, h, alpha)
+    if herbId and Atlas.DrawContain(nvg, Atlas.HerbImg(herbId), x, y, w, h, alpha or 1.0) then
+        return true
+    end
+    circle(nvg, x + w * 0.5, y + h * 0.5, min(w, h) * 0.35, col(K.leaf, alpha or 1.0))
+    return false
+end
+
+function Icons.Portrait(nvg, id, x, y, w, h, alpha)
+    if id and Atlas.DrawContain(nvg, Atlas.PortraitImg(id), x, y, w, h, alpha or 1.0) then
+        return true
+    end
+    DRAW.avatar(nvg, x + w * 0.5, y + h * 0.5, min(w, h))
+    return false
 end
 
 -- ---------------------------------------------------------------------------
