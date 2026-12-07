@@ -1,0 +1,32 @@
+{
+  "$schema": "../schemas/project.schema.json",
+  "project_id": "m_qdmh",
+  "name": "觅长生",
+  "author": {
+    "name": "geyiding",
+    "id": "1534563900"
+  },
+  "entry": "main.lua",
+  "version": "1.0.0",
+  "description": {
+    "short": "修仙题材游戏",
+    "long": ""
+  },
+  "taptap_publish": {
+    "title": "觅长生",
+    "description": "",
+    "category": "rpg",
+    "screen_orientation": "portrait",
+    "collection_type": "rpg",
+    "trial_note": "",
+    "app_platforms": "1,2",
+    "app_id": 1138278,
+    "developer_id": 393565,
+    "miniapp_id": "tapmcrraqh0mcud3pb"
+  },
+  "assets": {
+    "icon": "",
+    "screenshots": [],
+    "promotional_image": ""
+  }
+}
