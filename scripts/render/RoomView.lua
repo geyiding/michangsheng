@@ -98,7 +98,11 @@ RoomView.K = K                      -- 测试用：静态键名核对
 
 function RoomView:Init(props)
     props = props or {}
-    props.onClick = function(widget, event) widget:HandleTap(event.x, event.y) end
+    local selfRef = self
+    props.onClick = function(a, b)
+        local ev = (type(a) == "table" and a.x ~= nil) and a or b
+        if ev and ev.x ~= nil then selfRef:HandleTap(ev.x, ev.y) end
+    end
     UI.Widget.Init(self, props)
     self.t = 0
     self.parts = {}

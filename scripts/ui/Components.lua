@@ -47,11 +47,15 @@ function Components.GameButton(opts)
         overflow = "visible",
         transition = "scale 0.1s easeOut",
         children = kids,
-        onPointerDown = function(w)
-            if not btn._disabled then w:SetStyle({ scale = 0.94 }) end
+        onPointerDown = function()
+            if not btn._disabled and btn and btn.SetStyle then btn:SetStyle({ scale = 0.94 }) end
         end,
-        onPointerUp = function(w) w:SetStyle({ scale = 1.0 }) end,
-        onPointerLeave = function(w) w:SetStyle({ scale = 1.0 }) end,
+        onPointerUp = function()
+            if btn and btn.SetStyle then btn:SetStyle({ scale = 1.0 }) end
+        end,
+        onPointerLeave = function()
+            if btn and btn.SetStyle then btn:SetStyle({ scale = 1.0 }) end
+        end,
         onClick = function()
             if btn._disabled then return end
             if opts.onClick then opts.onClick(btn) end

@@ -58,19 +58,19 @@ function FireScreen.Build()
             UI.Label { text = "按住鼓风", fontSize = 18, fontWeight = "bold", fontColor = C.paper },
             UI.Label { text = "松开降温", fontSize = 13, fontWeight = "normal", fontColor = C.goldSoft },
         },
-        onPointerDown = function(w)
-            w:SetStyle({ scale = 0.94 })
+        onPointerDown = function()
+            if bellowsBtn and bellowsBtn.SetStyle then bellowsBtn:SetStyle({ scale = 0.94 }) end
             if G.fireSession then
                 Fire.SetHolding(G.fireSession, true)
                 Audio.PlaySFX("bellows")
             end
         end,
-        onPointerUp = function(w)
-            w:SetStyle({ scale = 1.0 })
+        onPointerUp = function()
+            if bellowsBtn and bellowsBtn.SetStyle then bellowsBtn:SetStyle({ scale = 1.0 }) end
             if G.fireSession then Fire.SetHolding(G.fireSession, false) end
         end,
-        onPointerLeave = function(w)
-            w:SetStyle({ scale = 1.0 })
+        onPointerLeave = function()
+            if bellowsBtn and bellowsBtn.SetStyle then bellowsBtn:SetStyle({ scale = 1.0 }) end
             if G.fireSession then Fire.SetHolding(G.fireSession, false) end
         end,
     }

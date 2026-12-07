@@ -26,7 +26,11 @@ local selectedLoc = 1
 local MapCanvas = UI.Widget:Extend("TravelMapCanvas")
 function MapCanvas:Init(props)
     props = props or {}
-    props.onClick = function(w, e) w:HandleTap(e.x, e.y) end
+    local selfRef = self
+    props.onClick = function(a, b)
+        local ev = (type(a) == "table" and a.x ~= nil) and a or b
+        if ev and ev.x ~= nil then selfRef:HandleTap(ev.x, ev.y) end
+    end
     UI.Widget.Init(self, props)
     self.nodePos = {}
     for i = 1, #TravelData.LOCATIONS do self.nodePos[i] = { x = 0, y = 0 } end

@@ -107,6 +107,26 @@ UpdateNotesDialog.Show();  layout(390, 844); Stubs.RenderAll("公告弹窗"); Up
 HandleFocusChanged("ApplicationFocusChanged", { Active = { GetBool = function() return false end } })
 HandleFocusChanged("ApplicationFocusChanged", { Active = { GetBool = function() return true end } })
 
+-- 6) 指针事件签名回归测试（传入仅含坐标的事件表，严禁假设首参为 widget）
+do
+    local ptrCount, tapCount = 0, 0
+    local ev = { x = 10, y = 10 }
+    for _, w in ipairs(Stubs.allWidgets) do
+        local p = w.props
+        if p then
+            if p.onPointerDown  then p.onPointerDown(ev);  ptrCount = ptrCount + 1 end
+            if p.onPointerUp    then p.onPointerUp(ev);    ptrCount = ptrCount + 1 end
+            if p.onPointerLeave then p.onPointerLeave(ev); ptrCount = ptrCount + 1 end
+            local cname = w.__name
+            if p.onClick and (cname == "RoomView" or cname == "DingView" or cname == "GardenView" or cname == "TravelMapCanvas") then
+                p.onClick(ev)
+                tapCount = tapCount + 1
+            end
+        end
+    end
+    check(ptrCount > 0 and tapCount >= 4, string.format("指针回调遍历应覆盖全部按钮与画布，实际 ptr=%d tap=%d", ptrCount, tapCount))
+end
+
 collectgarbage("collect")
 local m0 = collectgarbage("count")
 Stubs.setTextCalls = 0
