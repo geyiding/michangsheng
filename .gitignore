@@ -9,7 +9,7 @@ logs/.nfs*
 .sce/build/build_steps/__pycache__/
 
 # Runtime save data
-mcs_save.json
+mcs_save.json*
 
 # Temp & swap files
 .tmp/
