@@ -22,14 +22,30 @@ local col = Theme.nvg
 local min, max, floor, sin, pi = math.min, math.max, math.floor, math.sin, math.pi
 
 local COL_DARK_TRACK = { 56, 36, 26, 225 }
-local COL_SLAB_BG    = { 244, 234, 212, 238 }
-local COL_BEAST_BG   = { 246, 224, 216, 238 }
-local COL_GOLD_BG    = { 252, 242, 210, 242 }
-local COL_PORTAL_BG  = { 220, 238, 236, 242 }
-local COL_TILE_LINE  = { 142, 98, 56, 210 }
-local COL_AURA_GOLD  = { 236, 184, 64, 255 }
-local COL_AURA_JADE  = { 68, 174, 118, 255 }
-local COL_AURA_RED   = { 212, 64, 52, 255 }
+local COL_GROUT_BED  = { 34, 30, 24, 240 }
+local COL_SLAB_BG    = { 86, 98, 82, 235 }
+local COL_BEAST_BG   = { 110, 42, 34, 235 }
+local COL_GOLD_BG    = { 150, 114, 48, 235 }
+local COL_PORTAL_BG  = { 54, 112, 118, 235 }
+local COL_TILE_LINE  = { 110, 96, 72, 200 }
+local COL_AURA_GOLD  = { 255, 208, 76, 255 }
+local COL_AURA_JADE  = { 72, 212, 138, 255 }
+local COL_AURA_RED   = { 244, 72, 54, 255 }
+
+-- altar_platform.png (780×815) 内庭矩形精确外扩比例（左/右 70/640，上 48/444，下含崖壁石阶 323/444）
+local ALTAR_PAD_L = 0.1094
+local ALTAR_PAD_R = 0.1094
+local ALTAR_PAD_T = 0.1081
+local ALTAR_PAD_B = 0.7275
+
+local function drawImageRect(nvg, relPath, x, y, w, h, alpha)
+    local id = Atlas.Get(nvg, relPath)
+    if not id or type(_G.nvgImagePattern) ~= "function" then return false end
+    local paint = _G.nvgImagePattern(nvg, x, y, w, h, 0, id, alpha or 1.0)
+    nvgBeginPath(nvg); nvgRect(nvg, x, y, w, h)
+    nvgFillPaint(nvg, paint); nvgFill(nvg)
+    return true
+end
 
 local root, mapView, realmView
 local mapWidget, locNameLbl, locDescLbl, startBtn
@@ -195,8 +211,8 @@ end
 
 local function tileTexture(tile)
     local k = tile.kind
-    if k == "herb" and tile.itemId then return Atlas.HerbImg(tile.itemId), "image/travel/tile_herb.png"
-    elseif k == "mat" and tile.itemId then return Atlas.MatImg(tile.itemId), "image/travel/tile_mat.png"
+    if k == "herb" then return "image/travel/tile_herb.png"
+    elseif k == "mat" then return "image/travel/tile_mat.png"
     elseif k == "frag" then return "image/travel/tile_scroll.png"
     elseif k == "stone" then return "image/travel/tile_stone.png"
     elseif k == "spring" then return "image/travel/tile_spring.png"
@@ -207,19 +223,51 @@ local function tileTexture(tile)
     return "image/travel/tile_herb.png"
 end
 
+local function slabTexture(kind)
+    if kind == "frag" or kind == "chest" or kind == "mat" then
+        return "image/travel/slab_open_gold.png", COL_GOLD_BG, COL_AURA_GOLD
+    elseif kind == "beast" then
+        return "image/travel/slab_open_crimson.png", COL_BEAST_BG, COL_AURA_RED
+    elseif kind == "portal" then
+        return "image/travel/slab_open_jade.png", COL_PORTAL_BG, COL_AURA_JADE
+    end
+    return "image/travel/slab_open_jade.png", COL_SLAB_BG, COL_AURA_JADE
+end
+
 function RealmBoardCanvas:Render(nvg)
     local ses = G.travelSession
     if not ses or not ses.tiles then return end
     local l = self:GetAbsoluteLayout()
-    local gap = (l.w < 345) and 7 or 9
-    local maxS = floor((l.w - gap * 3 - 8) / 4)
-    local maxH = floor((l.h - gap * 2 - 10) / 3)
-    local s = max(46, min(maxS, maxH, 92))
+    local gap = 3
+    local maxS_w = floor((l.w / (1 + ALTAR_PAD_L + ALTAR_PAD_R) - gap * 3 - 4) / 4)
+    local maxS_h = floor(((l.h - 14) / (1 + ALTAR_PAD_T + ALTAR_PAD_B) - gap * 2) / 3)
+    local s = max(46, min(maxS_w, maxS_h, 78))
     local gridW = s * 4 + gap * 3
     local gridH = s * 3 + gap * 2
-    local ox = l.x + (l.w - gridW) * 0.5
-    local oy = l.y + (l.h - gridH) * 0.5
 
+    local padL = gridW * ALTAR_PAD_L
+    local padR = gridW * ALTAR_PAD_R
+    local padT = gridH * ALTAR_PAD_T
+    local padB = gridH * ALTAR_PAD_B
+    local altarW = gridW + padL + padR
+    local altarH = gridH + padT + padB
+
+    local ox = l.x + (l.w - gridW) * 0.5
+    -- 下偏少许留出上方山门云海构图，下方悬崖石阶自然衔接到操控按钮
+    local topSlack = max(0, l.h - altarH)
+    local oy = l.y + floor(topSlack * 0.68) + padT
+
+    -- 1. 崖顶古石坛与下垂石阶底座
+    if not drawImageRect(nvg, "image/travel/altar_platform.png", ox - padL, oy - padT, altarW, altarH, 1.0) then
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, ox - 10, oy - 10, gridW + 20, gridH + 20, 12)
+        nvgFillColor(nvg, col(C.woodDark, 0.72)); nvgFill(nvg)
+    end
+
+    -- 2. 深色嵌缝底床（杜绝 3px 石缝漏透底色）
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, ox - 3, oy - 3, gridW + 6, gridH + 6, 6)
+    nvgFillColor(nvg, col(COL_GROUT_BED)); nvgFill(nvg)
+
+    -- 3. 4×3 紧致镶嵌石板
     for idx = 1, 12 do
         local tile = ses.tiles[idx]
         local c = (idx - 1) % 4
@@ -232,78 +280,66 @@ function RealmBoardCanvas:Render(nvg)
         if tile.revealed and tile.popAt and tile.popAt > 0 then
             local age = max(0, animClock - tile.popAt)
             if age < 0.22 then
-                popScale = 0.86 + 0.14 * sin((age / 0.22) * pi * 0.5)
+                popScale = 0.88 + 0.12 * sin((age / 0.22) * pi * 0.5)
             end
         end
         local ds = s * popScale
         local dx = tx + (s - ds) * 0.5
         local dy = ty + (s - ds) * 0.5
 
-        -- 阴影底座
-        nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + 1, dy + 3, ds, ds, 10)
-        nvgFillColor(nvg, col(C.woodDark, 0.35)); nvgFill(nvg)
-
         if not tile.revealed then
-            -- 未翻盲盒石板
-            if not Atlas.DrawContain(nvg, "image/travel/tile_fog.png", dx, dy, ds, ds, 0.98) then
-                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
-                nvgFillColor(nvg, col(C.paperDeep)); nvgFill(nvg)
+            -- 未翻开：正交青灰云纹古石板全铺
+            if not drawImageRect(nvg, "image/travel/slab_fog.png", dx, dy, ds, ds, 1.0) then
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 6)
+                nvgFillColor(nvg, col(COL_SLAB_BG)); nvgFill(nvg)
             end
             if tile.peeked then
                 local ac = (tile.aura == "gold" and COL_AURA_GOLD) or (tile.aura == "crimson" and COL_AURA_RED) or COL_AURA_JADE
-                local pulse = 0.65 + 0.30 * sin(animClock * 4.5 + idx)
-                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx - 1, dy - 1, ds + 2, ds + 2, 11)
-                nvgStrokeColor(nvg, col(ac, pulse)); nvgStrokeWidth(nvg, 3.0); nvgStroke(nvg)
+                local pulse = 0.68 + 0.30 * sin(animClock * 4.5 + idx)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + 1, dy + 1, ds - 2, ds - 2, 5)
+                nvgFillColor(nvg, col(ac, 0.18 * pulse)); nvgFill(nvg)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + 0.5, dy + 0.5, ds - 1, ds - 1, 5)
+                nvgStrokeColor(nvg, col(ac, 0.42 * pulse)); nvgStrokeWidth(nvg, 5.0); nvgStroke(nvg)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + 1, dy + 1, ds - 2, ds - 2, 4)
+                nvgStrokeColor(nvg, col(ac, pulse)); nvgStrokeWidth(nvg, 2.2); nvgStroke(nvg)
 
-                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 11)
+                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 10)
                 nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
                 local tag = (tile.aura == "gold" and "宝兆") or (tile.aura == "crimson" and "凶煞") or "灵草"
-                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds * 0.5 - 18, dy + ds - 18, 36, 15, 5)
-                nvgFillColor(nvg, col(ac, 0.92)); nvgFill(nvg)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds * 0.5 - 16, dy + ds - 16, 32, 13, 4)
+                nvgFillColor(nvg, col(ac, 0.94)); nvgFill(nvg)
                 nvgFillColor(nvg, col(C.white))
-                nvgText(nvg, dx + ds * 0.5, dy + ds - 10.5, tag)
-            else
-                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
-                nvgStrokeColor(nvg, col(COL_TILE_LINE, 0.6)); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
+                nvgText(nvg, dx + ds * 0.5, dy + ds - 9.5, tag)
             end
         else
-            -- 已翻出石板（按种类底色与光效）
+            -- 已翻出：发光灵石底板 + 居中大型主物件精灵
             local k = tile.kind
-            local bg = COL_SLAB_BG
-            local rim = COL_TILE_LINE
-            if k == "frag" or k == "chest" or k == "mat" then
-                bg, rim = COL_GOLD_BG, COL_AURA_GOLD
-            elseif k == "portal" then
-                bg, rim = COL_PORTAL_BG, COL_AURA_JADE
-            elseif k == "beast" then
-                bg, rim = COL_BEAST_BG, COL_AURA_RED
-            elseif k == "spring" then
-                bg, rim = COL_PORTAL_BG, COL_AURA_JADE
+            local slabImg, fallbackBg, rim = slabTexture(k)
+            if not drawImageRect(nvg, slabImg, dx, dy, ds, ds, 1.0) then
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 6)
+                nvgFillColor(nvg, col(fallbackBg)); nvgFill(nvg)
+                nvgStrokeColor(nvg, col(rim, 0.92)); nvgStrokeWidth(nvg, 2.0); nvgStroke(nvg)
             end
 
-            nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
-            nvgFillColor(nvg, col(bg)); nvgFill(nvg)
-            nvgStrokeColor(nvg, col(rim, 0.92)); nvgStrokeWidth(nvg, 2.0); nvgStroke(nvg)
+            -- 中央圣物柔光
+            nvgBeginPath(nvg); nvgCircle(nvg, dx + ds * 0.5, dy + ds * 0.48, ds * 0.36)
+            nvgFillColor(nvg, col(rim, 0.16)); nvgFill(nvg)
 
-            local p1, p2 = tileTexture(tile)
-            local pad = floor(ds * 0.12)
-            local drew = Atlas.DrawContain(nvg, p1, dx + pad, dy + pad * 0.7, ds - pad * 2, ds - pad * 2, 1.0)
-            if not drew and p2 then
-                drew = Atlas.DrawContain(nvg, p2, dx + pad, dy + pad * 0.7, ds - pad * 2, ds - pad * 2, 1.0)
-            end
-            if not drew then
+            local p1 = tileTexture(tile)
+            local pad = floor(ds * 0.06)
+            if not Atlas.DrawContain(nvg, p1, dx + pad, dy + pad * 0.5, ds - pad * 2, ds - pad * 1.8, 1.0) then
                 nvgBeginPath(nvg); nvgCircle(nvg, dx + ds * 0.5, dy + ds * 0.45, ds * 0.24)
-                nvgFillColor(nvg, col(rim, 0.8)); nvgFill(nvg)
+                nvgFillColor(nvg, col(rim, 0.85)); nvgFill(nvg)
             end
 
             if tile.badge and tile.badge ~= "" then
-                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 11)
-                local bw = min(ds - 8, #tile.badge * 4.5 + 14)
-                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds - bw - 4, dy + ds - 18, bw, 15, 5)
+                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 10)
+                local bw = min(ds - 6, #tile.badge * 4.2 + 12)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds - bw - 3, dy + ds - 16, bw, 14, 4)
                 nvgFillColor(nvg, col(k == "beast" and C.bad or C.woodDark, 0.88)); nvgFill(nvg)
                 nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
                 nvgFillColor(nvg, col(C.white))
-                nvgText(nvg, dx + ds - bw * 0.5 - 4, dy + ds - 10.5, tile.badge)
+                nvgText(nvg, dx + ds - bw * 0.5 - 3, dy + ds - 9.0, tile.badge)
             end
         end
     end
@@ -314,7 +350,7 @@ function RealmBoardCanvas:Render(nvg)
         local alpha = min(1, f.life * 2.2)
         nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 14)
         nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
-        nvgFillColor(nvg, col(C.woodDark, alpha * 0.7))
+        nvgFillColor(nvg, col(C.woodDark, alpha * 0.75))
         nvgText(nvg, f.x + 1, f.y - p * 26 + 1, f.text)
         nvgFillColor(nvg, col(f.color, alpha))
         nvgText(nvg, f.x, f.y - p * 26, f.text)
@@ -588,9 +624,17 @@ function TravelScreen.Build(onBack)
         children = { senseBtn, evacBtn, descendBtn },
     }
 
+    local realmTopCol = UI.Column {
+        width = "100%", paddingHorizontal = 10, gap = 6, flexShrink = 0,
+        children = { realmTopBar, lootStrip, tickerPill },
+    }
+    local realmBotCol = UI.Column {
+        width = "100%", paddingHorizontal = 10, flexShrink = 0,
+        children = { realmActRow },
+    }
     local realmFG = UI.Column {
-        width = "100%", height = "100%", paddingHorizontal = 12, paddingTop = 8, paddingBottom = 10, gap = 6,
-        children = { realmTopBar, lootStrip, tickerPill, boardWidget, realmActRow },
+        width = "100%", height = "100%", paddingTop = 8, paddingBottom = 8, gap = 4,
+        children = { realmTopCol, boardWidget, realmBotCol },
     }
     realmView = UI.Panel {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
