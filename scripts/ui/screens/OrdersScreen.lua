@@ -75,7 +75,7 @@ function OrdersScreen.Build(onClose)
         rows[i] = card
         rowWidgets[#rowWidgets + 1] = card
     end
-    ordersCol = UI.Column { width = "100%", gap = 8, children = rowWidgets }
+    ordersCol = UI.Column { position = "absolute", left = 0, top = 0, width = "100%", gap = 8, children = rowWidgets }
 
     seasonTermLbl = UI.Label { text = "立春 · 第1/15天", fontSize = 18, fontWeight = "bold", fontColor = C.ink }
     seasonWxLbl   = UI.Label { text = "当令木：木性君药品质+5", fontSize = 15, fontWeight = "normal", fontColor = C.good }
@@ -101,24 +101,31 @@ function OrdersScreen.Build(onClose)
             G.Bump(); OrdersScreen.Refresh()
         end,
     }
-    seasonCol = UI.Column {
-        width = "100%", gap = 10, alignItems = "center", padding = 10,
+    ordersCol = UI.Column { position = "absolute", left = 0, top = 0, width = "100%", gap = 8, children = rowWidgets }
+    local seasonStage = UI.Column {
+        position = "absolute", left = 0, top = 0, width = "100%", gap = 10, alignItems = "center", padding = 10,
         children = {
             Components.HeroStage { width = 96, height = 96, imgPath = "image/ui/icon_hourglass.png", glowColor = C.gold },
             seasonTermLbl, seasonWxLbl, seasonEvTitle, seasonEvDesc,
             UI.Row { width = "100%", children = { seasonEvBtn } },
         },
     }
+    seasonCol = seasonStage
     seasonCol:SetVisible(false)
+
+    local bodyWrap = UI.Panel {
+        width = "100%", height = 310, flexShrink = 0,
+        children = { ordersCol, seasonCol },
+    }
 
     root = Components.ModalShell {
         title = "坊市委托",
+        height = 436,
         zIndex = 60,
         onClose = onClose,
         children = {
             UI.Row { width = "100%", gap = 8, children = { b1, b2 } },
-            ordersCol,
-            seasonCol,
+            bodyWrap,
         },
     }
     root:SetVisible(false)

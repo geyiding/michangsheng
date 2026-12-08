@@ -42,13 +42,14 @@ local function refreshSeedModal()
         local item = seedList[sIdx + i]
         local sw = seedSlots[i]
         if item then
+            sw.empty = false
             sw.imgPath = Atlas.HerbImg(item.herb.id)
             sw.glowColor = Defs.WX[item.herb.wx].color
             sw.badgeText = tostring(item.count)
             sw.badgeColor = C.good
             sw:SetVisible(true)
         else
-            sw.imgPath = nil; sw.badgeText = ""; sw:SetVisible(false)
+            sw.empty = true; sw.imgPath = nil; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
         end
     end
 end
@@ -181,10 +182,11 @@ function GardenScreen.Build(onBack)
     }
     seedModal = Components.ModalShell {
         title = "选择种子",
+        height = 282,
         zIndex = 70,
         onClose = function() seedModal:SetVisible(false) end,
         children = {
-            UI.SimpleGrid { columns = 3, gap = 10, width = "100%", children = sCells },
+            UI.Panel { width = "100%", height = 154, flexShrink = 0, children = { UI.SimpleGrid { columns = 3, gap = 10, width = "100%", children = sCells } } },
             seedPager,
         },
     }

@@ -161,6 +161,7 @@ function SlotWidget:Init(props)
     UI.Widget.Init(self, props)
     self.selected = false
     self.locked = false
+    self.empty = false
     self.badgeText = ""
     self.badgeColor = C.cinnabar
     self.imgPath = nil
@@ -172,6 +173,13 @@ end
 function SlotWidget:Render(nvg)
     local l = self:GetAbsoluteLayout()
     if l.w <= 2 or l.h <= 2 then return end
+    if self.empty then
+        if not Atlas.DrawContain(nvg, "image/ui_kit/cell.png", l.x, l.y, l.w, l.h, 0.30) then
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, l.x, l.y, l.w, l.h, 8)
+            nvgFillColor(nvg, col(C.paperDeep, 0.45)); nvgFill(nvg)
+        end
+        return
+    end
     local presetImg = self.selected and "image/ui_kit/cell_sel.png" or "image/ui_kit/cell.png"
     if not Atlas.DrawContain(nvg, presetImg, l.x, l.y, l.w, l.h, 1.0) then
         local bg = self.selected and C.paperCard or C.paperDeep

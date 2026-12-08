@@ -639,7 +639,9 @@ function G.ConsumeStoredPill(pillId, slotIdx)
     end
     G.TakePillFromStorage(pillId, slotIdx)
     Audio.PlaySFX("success")
-    G.Toast(msg ~= "" and msg or "服丹见效", "good")
+    local pname = Pills.byId[pillId] and Pills.byId[pillId].name or "丹药"
+    local toastTxt = (msg and msg ~= "") and (pname .. "：" .. msg) or ("服下" .. pname)
+    G.Toast(toastTxt, "good")
     Achievements.CheckAll(G.state)
     Save.SaveLocal(G.state)
     G.Bump()

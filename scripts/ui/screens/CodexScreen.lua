@@ -66,7 +66,7 @@ local function refreshDetail()
             if p.fail then
                 detSub:SetText("废丹 · 已收 " .. (rec.count or 1) .. " 次")
             else
-                detSub:SetText(string.format("%s · 最高Q%d · %d纹", Defs.GRADE_NAME[p.grade], rec.bestQ or 0, rec.bestWen or 0))
+                detSub:SetText(string.format("%s · 品质%d · %d纹", Defs.GRADE_NAME[p.grade], rec.bestQ or 0, rec.bestWen or 0))
             end
             detDesc:SetText(p.desc)
             if not p.fail and Std[p.id] and Std[p.id].grid[5] then
@@ -137,6 +137,7 @@ function CodexScreen.Build(onClose)
         gridChildren[#gridChildren + 1] = sw
     end
     local grid = UI.SimpleGrid { columns = 4, gap = 8, width = "100%", children = gridChildren }
+    local gridWrap = UI.Panel { width = "100%", height = 208, flexShrink = 0, children = { grid } }
 
     pagerBar = Components.PagerBar {
         onPrev = function() if page > 1 then page = page - 1; selIdx = (page - 1) * PAGE_SIZE + 1; CodexScreen.Refresh() end end,
@@ -153,7 +154,7 @@ function CodexScreen.Build(onClose)
     detExtra = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.wood }
 
     local detDock = UI.Row {
-        width = "100%", height = 104, alignItems = "center", gap = 10,
+        width = "100%", height = 104, flexShrink = 0, alignItems = "center", gap = 10,
         children = {
             detStage,
             UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { detTitle, detSub, detDesc, detExtra } },
@@ -162,9 +163,10 @@ function CodexScreen.Build(onClose)
 
     root = Components.ModalShell {
         title = "丹道图鉴",
+        height = 496,
         zIndex = 60,
         onClose = onClose,
-        children = { tabRow, grid, pagerBar, detDock },
+        children = { tabRow, gridWrap, pagerBar, detDock },
     }
     root:SetVisible(false)
     return root
@@ -184,6 +186,7 @@ function CodexScreen.Refresh()
         local item = entries[idx]
         local sw = slots[i]
         if item then
+            sw.empty = false
             sw.selected = (idx == selIdx)
             if item.kind == "pill" or item.kind == "fail" then
                 local p = item.data
@@ -211,10 +214,13 @@ function CodexScreen.Refresh()
             end
             sw:SetVisible(true)
         else
+            sw.empty = true
             sw.imgPath = nil
             sw.selected = false
+            sw.locked = false
+            sw.glowColor = nil
             sw.badgeText = ""
-            sw:SetVisible(false)
+            sw:SetVisible(true)
         end
     end
     refreshDetail()

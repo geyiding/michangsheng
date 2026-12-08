@@ -43,7 +43,7 @@ function DecorScreen.Build(onClose)
     }
 
     local dock = UI.Row {
-        width = "100%", alignItems = "center", gap = 8,
+        width = "100%", height = 84, flexShrink = 0, alignItems = "center", gap = 8,
         children = {
             detStage,
             UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { detTitle, detDesc } },
@@ -53,6 +53,7 @@ function DecorScreen.Build(onClose)
 
     root = Components.ModalShell {
         title = "丹房陈设",
+        height = 426,
         zIndex = 60,
         onClose = onClose,
         children = { fsLbl, grid, dock },

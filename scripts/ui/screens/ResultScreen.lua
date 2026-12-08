@@ -29,7 +29,7 @@ local adUsed = false
 
 function ResultScreen.Build(onDone, onAgain)
     titleLbl = UI.Label { text = "成丹", fontSize = 22, fontWeight = "bold", fontColor = C.ink, textAlign = "center" }
-    tierLbl  = UI.Label { text = "上品 · Q=75", fontSize = 16, fontWeight = "bold", fontColor = C.cinnabar, textAlign = "center" }
+    tierLbl  = UI.Label { text = "上品 · 品质75", fontSize = 16, fontWeight = "bold", fontColor = C.cinnabar, textAlign = "center" }
 
     heroStage = Components.HeroStage { width = 220, height = 200 }
 
@@ -125,7 +125,7 @@ function ResultScreen.Refresh()
         heroStage.glowColor = r.tier.color
         local mark = r.isNew and "【新录】" or ""
         titleLbl:SetText(mark .. r.pill.name)
-        tierLbl:SetText(string.format("%s · Q=%d", r.tier.name, r.quality))
+        tierLbl:SetText(string.format("%s · 品质%d", r.tier.name, r.quality))
         tierLbl:SetFontColor(r.tier.color)
         statLbl:SetText(string.format("出丹×%d  丹纹%d  经验+%d", r.yield, r.wen, r.exp))
         comboLbl:SetText(#(r.combos or {}) > 0 and table.concat(r.combos, " · ") or "")

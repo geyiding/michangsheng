@@ -98,6 +98,7 @@ function MarketScreen.Build(onBack)
         gridChildren[#gridChildren + 1] = slot
     end
     local grid = UI.SimpleGrid { columns = 3, gap = 10, width = "100%", children = gridChildren }
+    local gridWrap = UI.Panel { width = "100%", height = 194, flexShrink = 0, children = { grid } }
 
     pagerBar = Components.PagerBar {
         onPrev = function() if page > 1 then page = page - 1; selIdx = (page - 1) * PAGE_SIZE + 1; MarketScreen.Refresh() end end,
@@ -156,7 +157,7 @@ function MarketScreen.Build(onBack)
         children = {
             topBar, npcBanner,
             UI.Row { width = "100%", gap = 6, children = tabRowChildren },
-            grid, pagerBar, dock,
+            gridWrap, pagerBar, dock,
         },
     }
     root:SetVisible(false)
@@ -177,6 +178,7 @@ function MarketScreen.Refresh()
         local card = cards[i]
         if ent then
             local it = ent.item
+            card.empty = false
             card.imgPath = imgForItem(it)
             card.glowColor = it.discount and C.good or C.goldSoft
             card.selected = (idx == selIdx)
@@ -184,9 +186,12 @@ function MarketScreen.Refresh()
             card.badgeColor = it.discount and C.good or C.cinnabar
             card:SetVisible(true)
         else
+            card.empty = true
             card.imgPath = nil
+            card.glowColor = nil
+            card.selected = false
             card.badgeText = ""
-            card:SetVisible(false)
+            card:SetVisible(true)
         end
     end
 

@@ -87,7 +87,7 @@ local function refreshDetail()
         detStage.imgPath = Atlas.PillImg(p.id)
         detStage.glowColor = tier.color
         detTitle:SetText(string.format("%s · %s×%d", p.name, tier.name, item.count))
-        detSub:SetText(string.format("Q=%d %d纹 · 价%d", item.q, item.wen, price))
+        detSub:SetText(string.format("品质%d · %d纹 · 价%d", item.q, item.wen, price))
         detDesc:SetText(p.desc)
         btn1:SetVisible(true); btn1:SetText(p.id == "gancaotang" and "喂猫" or "服用")
         btn2:SetVisible(true); btn2:SetText("出售")
@@ -153,6 +153,8 @@ function StorageScreen.Build(onClose)
     end
     local grid = UI.SimpleGrid { columns = 4, gap = 8, width = "100%", children = gridChildren }
 
+    local gridWrap = UI.Panel { width = "100%", height = 208, flexShrink = 0, children = { grid } }
+
     pagerBar = Components.PagerBar {
         onPrev = function() if page > 1 then page = page - 1; selIdx = (page - 1) * PAGE_SIZE + 1; StorageScreen.Refresh() end end,
         onNext = function()
@@ -211,21 +213,22 @@ function StorageScreen.Build(onClose)
     }
 
     local detDock = UI.Column {
-        width = "100%", height = 136, gap = 6,
+        width = "100%", height = 136, flexShrink = 0, gap = 6, justifyContent = "space-between",
         children = {
             UI.Row {
-                width = "100%", alignItems = "center", gap = 10,
+                width = "100%", height = 92, alignItems = "center", gap = 10,
                 children = { detStage, UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { detTitle, detSub, detDesc } } },
             },
-            UI.Row { width = "100%", gap = 8, children = { btn1, btn2, btn3 } },
+            UI.Row { width = "100%", height = 38, flexShrink = 0, gap = 8, children = { btn1, btn2, btn3 } },
         },
     }
 
     root = Components.ModalShell {
         title = "随身百宝",
+        height = 528,
         zIndex = 60,
         onClose = onClose,
-        children = { UI.Row { width = "100%", gap = 8, children = tabChildren }, grid, pagerBar, detDock },
+        children = { UI.Row { width = "100%", gap = 8, children = tabChildren }, gridWrap, pagerBar, detDock },
     }
     root:SetVisible(false)
     return root
@@ -244,6 +247,7 @@ function StorageScreen.Refresh()
         local item = entries[idx]
         local sw = slots[i]
         if item then
+            sw.empty = false
             sw.selected = (idx == selIdx)
             sw.locked = false
             if item.kind == "pill" or item.kind == "fail" then
@@ -260,7 +264,7 @@ function StorageScreen.Refresh()
             sw.badgeColor = C.wood
             sw:SetVisible(true)
         else
-            sw.imgPath = nil; sw.selected = false; sw.badgeText = ""; sw:SetVisible(false)
+            sw.empty = true; sw.imgPath = nil; sw.selected = false; sw.locked = false; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
         end
     end
     refreshDetail()

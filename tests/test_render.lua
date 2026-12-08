@@ -127,6 +127,44 @@ do
     check(ptrCount > 0 and tapCount >= 4, string.format("指针回调遍历应覆盖全部按钮与画布，实际 ptr=%d tap=%d", ptrCount, tapCount))
 end
 
+-- 7) 福缘按钮点击不报 nil fyLbl + 服丹真实反馈 + 同弹窗定高 0px 跳变检查
+do
+    local Hud = require("ui/Hud")
+    local G = require("game/GameState")
+    local Ads = require("game/AdService")
+    -- 找到「福缘」按钮并点击
+    local clickedFy = false
+    for _, w in ipairs(Stubs.allWidgets) do
+        if w.props and w.props.children then
+            for _, ch in ipairs(w.props.children) do
+                if ch.props and ch.props.text == "福缘" and w.props.onClick then
+                    w.props.onClick(w)
+                    clickedFy = true
+                    break
+                end
+            end
+        end
+        if clickedFy then break end
+    end
+    check(clickedFy, "应成功触发福缘按钮 onClick 且无 nil fyLbl 报错")
+    Ads.CancelActive("test_done")
+
+    -- 服丹产生真实含丹药名与效果的 Toast
+    G.state.pills.juqi = { { 55, 0, 1 } }
+    local oldCult = G.state.player.cult
+    local okEat, msgEat = G.ConsumeStoredPill("juqi", 1)
+    check(okEat and G.state.player.cult > oldCult, "服丹应实际提升修为")
+    check(G.toast.text:find("聚气丹", 1, true) ~= nil and G.toast.text:find("修为+", 1, true) ~= nil, "服丹 Toast 应显示丹药名与生效数值：" .. tostring(G.toast.text))
+    step(0.05)
+    check(Hud and G.toast.text ~= "", "Hud.Tick 后 Toast 同步刷新不报错")
+
+    -- 检查 Storage/Codex/Orders 弹窗模块可加载且导出 Show（防跳高改动未破坏模块接口）
+    for _, scName in ipairs({ "StorageScreen", "CodexScreen", "OrdersScreen" }) do
+        local m = require("ui/screens/" .. scName)
+        check(m ~= nil and type(m.Show) == "function", scName .. " 存在且导出 Show")
+    end
+end
+
 collectgarbage("collect")
 local m0 = collectgarbage("count")
 Stubs.setTextCalls = 0

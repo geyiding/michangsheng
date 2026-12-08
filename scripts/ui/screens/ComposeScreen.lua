@@ -68,6 +68,7 @@ local function refreshRecipeModal()
         local p = recList[startIdx + i]
         local sw = recSlots[i]
         if p then
+            sw.empty = false
             sw.imgPath = Atlas.PillImg(p.id)
             sw.pillColor = Defs.PROP[p.jun].color
             sw.locked = p.grade > G.state.furnace
@@ -77,10 +78,13 @@ local function refreshRecipeModal()
             sw.badgeColor = C.gold
             sw:SetVisible(true)
         else
+            sw.empty = true
             sw.imgPath = nil
+            sw.pillColor = nil
+            sw.locked = false
             sw.selected = false
             sw.badgeText = ""
-            sw:SetVisible(false)
+            sw:SetVisible(true)
         end
     end
 
@@ -117,7 +121,7 @@ function ComposeScreen.Build(onBack, onFireStarted)
     predLbl = UI.Label { text = "可成：—", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
     tempLbl = UI.Label { text = "寒热：0 平", fontSize = 14, fontWeight = "normal", fontColor = C.bronze }
     needLbl = UI.Label { text = "请摆入君药与臣药", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft }
-    comboLbl = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = C.gold }
+    comboLbl = UI.Label { text = "", fontSize = 14, fontWeight = "normal", fontColor = C.gold }
 
     local predRow = UI.Row {
         width = "100%", paddingHorizontal = 10, paddingVertical = 6,
@@ -171,6 +175,7 @@ function ComposeScreen.Build(onBack, onFireStarted)
         gridChildren[#gridChildren + 1] = sw
     end
     local grid = UI.SimpleGrid { columns = 4, gap = 8, width = "100%", children = gridChildren }
+    local gridWrap = UI.Panel { width = "100%", height = 140, flexShrink = 0, children = { grid } }
 
     pagerBar = Components.PagerBar {
         onPrev = function() if page > 1 then page = page - 1; ComposeScreen.Refresh() end end,
@@ -215,14 +220,14 @@ function ComposeScreen.Build(onBack, onFireStarted)
 
     root = UI.Column {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = C.paper, paddingHorizontal = 12, paddingVertical = 8, gap = 6,
+        backgroundColor = C.paper, paddingHorizontal = 12, paddingTop = 8, paddingBottom = 12, gap = 6,
         justifyContent = "space-between",
         children = {
             topBar,
             dingView,
             predRow,
             filterRow,
-            grid,
+            gridWrap,
             pagerBar,
             UI.Row { width = "100%", gap = 8, children = { clearBtn, trialBtn, recipeBtn, fireBtn } },
         },
@@ -281,13 +286,14 @@ function ComposeScreen.Build(onBack, onFireStarted)
     }
     recipeModal = Components.ModalShell {
         title = "已录丹方",
+        height = 426,
         zIndex = 70,
         onClose = function() recipeModal:SetVisible(false) end,
         children = {
-            UI.SimpleGrid { columns = 3, gap = 8, width = "100%", children = recCells },
+            UI.Panel { width = "100%", height = 148, flexShrink = 0, children = { UI.SimpleGrid { columns = 3, gap = 8, width = "100%", children = recCells } } },
             recPager,
-            UI.Column { gap = 2, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
-            UI.Row { width = "100%", gap = 10, children = { recMassBtn, recApplyBtn } },
+            UI.Column { width = "100%", height = 76, flexShrink = 0, gap = 4, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
+            UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = { recMassBtn, recApplyBtn } },
         },
     }
     recipeModal:SetVisible(false)
@@ -351,15 +357,18 @@ function ComposeScreen.Refresh()
         local h = filteredHerbs[startIdx + i]
         local sw = slots[i]
         if h then
+            sw.empty = false
             sw.imgPath = Atlas.HerbImg(h.id)
             sw.glowColor = Defs.WX[h.wx].color
             sw.badgeText = tostring(G.state.herbs[h.id] or 0)
             sw.badgeColor = C.wood
             sw:SetVisible(true)
         else
+            sw.empty = true
             sw.imgPath = nil
+            sw.glowColor = nil
             sw.badgeText = ""
-            sw:SetVisible(false)
+            sw:SetVisible(true)
         end
     end
 end

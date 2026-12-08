@@ -219,16 +219,17 @@ function Hud.Build(scene)
         children = { stoneChip, lifeChip, termChip, UI.Spacer(), gearBtn },
     }
 
-    -- 3. 中部舞台（左右侧边栏 + 引导气泡 + Toast）
+    -- 3. 中部舞台（左右侧边栏 + 引导气泡 + 全局顶部 Toast）
     local ordBtn = RailButton("scroll", "委托", function() OrdersScreen.Show("orders") end)
-    local fyBtn, fyLbl = RailButton("pouch", "福缘", function()
+    local fyBtn, fyLbl
+    fyBtn, fyLbl = RailButton("pouch", "福缘", function()
         if AdService.Remaining(G.state, "fuyuan") <= 0 then
             G.Toast("今日福缘已尽", "info"); return
         end
-        fyLbl:SetText("加载中")
+        if fyLbl then fyLbl:SetText("加载中") end
         AdService.ShowRewarded(G.state, "fuyuan", {
             onRestore = function()
-                fyLbl:SetText("福缘")
+                if fyLbl then fyLbl:SetText("福缘") end
             end,
             onReward = function()
                 local gain = 300 * (8 ^ ((G.state.player.realm or 1) - 1))
@@ -239,6 +240,7 @@ function Hud.Build(scene)
             onFail = function() G.Toast("广告暂未就绪", "info") end,
         })
     end)
+    refs.fyBtn = fyBtn
 
     local leftRail = UI.Column {
         position = "absolute", left = 10, top = 8, gap = 8,
@@ -265,10 +267,10 @@ function Hud.Build(scene)
     }
     refs.tutBox:SetVisible(false)
 
-    refs.toastLbl = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.ink }
+    refs.toastLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.ink }
     refs.toastBox = UI.Row {
-        position = "absolute", bottom = 8, alignSelf = "center", paddingHorizontal = 18, paddingVertical = 8,
-        pointerEvents = "none",
+        position = "absolute", top = 66, alignSelf = "center", paddingHorizontal = 20, paddingVertical = 9,
+        zIndex = 120, pointerEvents = "none",
         children = {
             NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "pill_bar" },
             refs.toastLbl,
@@ -278,7 +280,7 @@ function Hud.Build(scene)
 
     refs.stage = UI.Panel {
         width = "100%", flexGrow = 1, pointerEvents = "box-none",
-        children = { leftRail, rightRail, refs.tutBox, refs.toastBox },
+        children = { leftRail, rightRail, refs.tutBox },
     }
     scene.stage = refs.stage
 
@@ -377,6 +379,7 @@ function Hud.Build(scene)
             sCompose, sFire, sResult, sGarden, sMarket, sTravel, sCultivate,
             mCodex, mStorage, mOrders, mDecor,
             mSet, mReset1, mReset2, mNotes, mTitle,
+            refs.toastBox,
         },
         onPointerDown = function() Audio.Unlock() end,
     }
@@ -451,6 +454,9 @@ function Hud.Tick(dt)
     if G.toast.seq ~= toastSeq then
         toastSeq = G.toast.seq
         if G.toast.text ~= "" then
+            local k = G.toast.kind
+            local tc = (k == "good" and C.good) or (k == "bad" and C.bad) or (k == "gold" and C.cinnabar) or C.ink
+            refs.toastLbl:SetFontColor(tc)
             refs.toastLbl:SetText(G.toast.text)
             refs.toastBox:SetVisible(true)
             toastT = TOAST_TIME
