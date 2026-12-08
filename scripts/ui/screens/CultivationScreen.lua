@@ -15,7 +15,9 @@ local StoryData = require("data/StoryData")
 local Cultivation = require("game/Cultivation")
 local Talents = require("game/Talents")
 local Achievements = require("game/Achievements")
+local AdService = require("game/AdService")
 local Audio = require("game/Audio")
+local FateModals = require("ui/screens/FateModals")
 local G = require("game/GameState")
 
 local CultivationScreen = {}
@@ -196,6 +198,8 @@ local attrValLbls = {}
 local subTabBtns = {}
 local mainView, talentView, furnaceView, storyView
 local subMode = "main" -- main / talent / furnace / story
+local boostBtn, breakFailModal, bfLossLbl, bfSaveBtn
+local pendingBreakLoss = { cult = 0, life = 0 }
 
 -- 天赋控件引用
 local talentPtsLbl, talentTitleLbl, talentNodeRows = nil, nil, {}
@@ -315,7 +319,7 @@ function CultivationScreen.Build(onBack)
     }
 
     local retreat1 = Components.GameButton {
-        text = "闭关一年", grow = true, height = 38, fontSize = 15,
+        text = "闭关一年", grow = true, height = 38, fontSize = 13,
         onClick = function()
             local g = Cultivation.Retreat(G.state, 1, G.OnTermChanged)
             G.Toast("闭关一年，修为+" .. g, "good")
@@ -323,13 +327,91 @@ function CultivationScreen.Build(onBack)
         end,
     }
     local retreat3 = Components.GameButton {
-        text = "闭关三年", grow = true, height = 38, fontSize = 15,
+        text = "闭关三年", grow = true, height = 38, fontSize = 13,
         onClick = function()
             local g = Cultivation.Retreat(G.state, 3, G.OnTermChanged)
             G.Toast("闭关三年，修为+" .. g, "good")
             G.Bump(); CultivationScreen.Refresh()
         end,
     }
+    boostBtn = Components.GameButton {
+        text = "道友护法", variant = "secondary", grow = true, height = 38, fontSize = 13,
+        onClick = function()
+            local p = G.state.player
+            if (p.breakBoost or 0) > 0 then G.Toast("已有护法加持", "info"); return end
+            if AdService.Remaining(G.state, "break_boost") <= 0 then G.Toast("今日护法已尽", "info"); return end
+            boostBtn:SetDisabled(true)
+            boostBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "break_boost", {
+                onRestore = function() CultivationScreen.Refresh() end,
+                onReward = function()
+                    p.breakBoost = 15
+                    Audio.PlaySFX("success")
+                    G.Toast("道友护法：破境+15%", "gold")
+                    G.Bump(); CultivationScreen.Refresh()
+                end,
+                onFail = function() G.Toast("广告暂未就绪", "info") end,
+            })
+        end,
+    }
+
+    bfLossLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.bad, width = "100%", textAlign = "center" }
+    bfSaveBtn = Components.GameButton {
+        text = "固本挽修", variant = "primary", grow = true, height = 42, fontSize = 14,
+        onClick = function()
+            if AdService.Remaining(G.state, "break_save") <= 0 then
+                breakFailModal:SetVisible(false)
+                G.Toast("今日挽修已尽", "info")
+                return
+            end
+            bfSaveBtn:SetDisabled(true)
+            bfSaveBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "break_save", {
+                onRestore = function()
+                    bfSaveBtn:SetText("固本挽修")
+                    bfSaveBtn:SetDisabled(false)
+                end,
+                onReward = function()
+                    Cultivation.RestoreBreakLoss(G.state, pendingBreakLoss.cult, pendingBreakLoss.life)
+                    pendingBreakLoss.cult, pendingBreakLoss.life = 0, 0
+                    breakFailModal:SetVisible(false)
+                    Audio.PlaySFX("success")
+                    G.Toast("固本挽修，修为寿元已复", "gold")
+                    G.Bump(); CultivationScreen.Refresh()
+                end,
+                onFail = function() G.Toast("广告暂未就绪", "info") end,
+            })
+        end,
+    }
+    breakFailModal = Components.ModalShell {
+        title = "破境失利",
+        height = 228,
+        maxWidth = 340,
+        zIndex = 82,
+        blockOutside = true,
+        hideClose = true,
+        children = {
+            UI.Column {
+                width = "100%", height = 48, justifyContent = "center", gap = 4,
+                children = {
+                    UI.Label { text = "冲击受阻，修为寿元受损", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft, width = "100%", textAlign = "center" },
+                    bfLossLbl,
+                },
+            },
+            UI.Row {
+                width = "100%", gap = 10,
+                children = {
+                    Components.GameButton {
+                        text = "暂且休整", variant = "secondary", grow = true, height = 42, fontSize = 14,
+                        onClick = function() breakFailModal:SetVisible(false) end,
+                    },
+                    bfSaveBtn,
+                },
+            },
+        },
+    }
+    breakFailModal:SetVisible(false)
+
     local breakBtn = Components.GameButton {
         text = "冲击突破", variant = "primary", grow = true, height = 44, fontSize = 17,
         onClick = function()
@@ -350,6 +432,16 @@ function CultivationScreen.Build(onBack)
             G.Toast(res.msg, res.ok and "gold" or "bad")
             Achievements.CheckAll(G.state)
             G.Bump(); CultivationScreen.Refresh()
+            if res.ok and res.ascended then
+                FateModals.ShowAscend()
+            elseif not res.ok and (res.lostCult or 0) > 0 and AdService.Remaining(G.state, "break_save") > 0 then
+                pendingBreakLoss.cult = res.lostCult or 0
+                pendingBreakLoss.life = res.lostLife or 0
+                bfLossLbl:SetText(string.format("损修为%s · 寿元-%d年", Theme.FormatNum(pendingBreakLoss.cult), pendingBreakLoss.life))
+                bfSaveBtn:SetText("固本挽修")
+                bfSaveBtn:SetDisabled(false)
+                breakFailModal:SetVisible(true)
+            end
         end,
     }
     local rebirthM1, rebirthM2
@@ -423,7 +515,7 @@ function CultivationScreen.Build(onBack)
             cultBar,
             statusRow,
             attrPanel,
-            UI.Row { width = "100%", height = 38, flexShrink = 0, gap = 8, children = { retreat1, retreat3 } },
+            UI.Row { width = "100%", height = 38, flexShrink = 0, gap = 6, children = { retreat1, retreat3, boostBtn } },
             UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 8, children = { breakBtn, rebirthBtn } },
         },
     }
@@ -512,7 +604,7 @@ function CultivationScreen.Build(onBack)
     root = UI.Column {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
         backgroundColor = C.paper, paddingHorizontal = 12, paddingTop = 8, paddingBottom = 12, gap = 6,
-        children = { bgWidget, topBar, tabRow, mainView, talentView, furnaceView, storyView, rebirthM1, rebirthM2 },
+        children = { bgWidget, topBar, tabRow, mainView, talentView, furnaceView, storyView, rebirthM1, rebirthM2, breakFailModal },
     }
     root._rebirthBtn = rebirthBtn
     root:SetVisible(false)
@@ -551,6 +643,16 @@ function CultivationScreen.Refresh()
         attrValLbls.tipo:SetText(tostring(a.tipo))
         attrValLbls.wuxing:SetText(tostring(a.wuxing))
         attrValLbls.qixue:SetText(string.format("%d/%d", a.qixue, a.qixueMax))
+        if (p.breakBoost or 0) > 0 then
+            boostBtn:SetText("已护法")
+            boostBtn:SetDisabled(true)
+        elseif AdService.Remaining(s, "break_boost") > 0 then
+            boostBtn:SetText("道友护法")
+            boostBtn:SetDisabled(false)
+        else
+            boostBtn:SetText("护法已尽")
+            boostBtn:SetDisabled(true)
+        end
     elseif subMode == "talent" then
         talentTitleLbl:SetText(string.format("%s · %d级", Talents.TitleForLevel(s.danLevel), s.danLevel))
         talentPtsLbl:SetText("可用点数：" .. Talents.FreePoints(s))

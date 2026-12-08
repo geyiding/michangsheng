@@ -236,6 +236,24 @@ G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试
     GuideDialog.Hide()
     G.fireSession = nil
     G.screen = "room"
+
+    -- 验证渡劫飞升与寿元耗尽弹窗双屏渲染与关闭
+    local FateModals = require("ui/screens/FateModals")
+    G.state.ascended = true
+    FateModals.ShowAscend()
+    check(FateModals.IsAscendVisible(), "飞升毕业弹窗应正常打开")
+    layout(390, 844); Stubs.RenderAll("飞升弹窗 390x844")
+    layout(360, 667); Stubs.RenderAll("飞升弹窗 360x667")
+    FateModals.HideAll()
+    G.state.player.age = 100
+    G.state.player.lifespan = 100
+    FateModals.ShowLifespan()
+    check(FateModals.IsLifespanVisible(), "大限已至弹窗应正常打开")
+    layout(390, 844); Stubs.RenderAll("大限弹窗 390x844")
+    layout(360, 667); Stubs.RenderAll("大限弹窗 360x667")
+    FateModals.HideAll()
+    G.state.player.age = 16
+    G.state.ascended = false
 end
 
 collectgarbage("collect")

@@ -13,6 +13,7 @@ local Components = require("ui/Components")
 local TravelData = require("data/TravelData")
 local Defs = require("data/Defs")
 local Travel = require("game/Travel")
+local AdService = require("game/AdService")
 local Audio = require("game/Audio")
 local G = require("game/GameState")
 
@@ -48,11 +49,12 @@ local function drawImageRect(nvg, relPath, x, y, w, h, alpha)
 end
 
 local root, mapView, realmView
-local mapWidget, locNameLbl, locDescLbl, startBtn
+local mapWidget, mapCostLbl, locNameLbl, locDescLbl, startBtn
 local realmLayerLbl, hpBarWidget, tickerLbl
 local bagHerbLbl, bagFragLbl, bagMatLbl, bagStoneLbl, healBtn
 local boardWidget, senseBtn, evacBtn, descendBtn
 local chestModal, chestStage, chestTitleLbl, chestDescLbl, chestBtnA, chestBtnB
+local defeatModal, defeatSummaryLbl, defeatReviveBtn
 local settleModal, settleTitleLbl, settleSubLbl, settleSummaryLbl, settleExtraLbl, settleOkBtn
 
 local selectedLoc = 1
@@ -391,12 +393,30 @@ local function refreshSettleModal()
     settleModal:SetVisible(true)
 end
 
+local function canAdRevive(ses)
+    return ses and not ses.adRevived and AdService.Remaining(G.state, "travel_revive") > 0
+end
+
+local function refreshDefeatModal()
+    local ses = G.travelSession
+    if not ses or not ses.pendingDefeat or ses.finished then
+        defeatModal:SetVisible(false)
+        return
+    end
+    local sum = Travel.LootSummary(ses.loot)
+    defeatSummaryLbl:SetText(string.format("暂存：灵草%d 残页%d 石%d", sum.herbs, sum.frags, sum.stones))
+    defeatReviveBtn:SetText("金蝉脱壳")
+    defeatReviveBtn:SetDisabled(AdService.Remaining(G.state, "travel_revive") <= 0)
+    defeatModal:SetVisible(true)
+end
+
 local function refreshRealmView()
     local ses = G.travelSession
     if not ses then
         realmView:SetVisible(false)
         mapView:SetVisible(true)
         chestModal:SetVisible(false)
+        defeatModal:SetVisible(false)
         settleModal:SetVisible(false)
         return
     end
@@ -415,13 +435,26 @@ local function refreshRealmView()
 
     local healCnt = Travel.CountHealPills(G.state)
     healBtn:SetText("服丹(" .. healCnt .. ")")
-    healBtn:SetDisabled(healCnt <= 0 or ses.finished or p.attr.qixue >= p.attr.qixueMax)
+    healBtn:SetDisabled(healCnt <= 0 or ses.finished or ses.pendingDefeat or p.attr.qixue >= p.attr.qixueMax)
 
     tickerLbl:SetText(ses.lastLog or "点迷雾石板寻宝")
-    senseBtn:SetText("神识(" .. (ses.senseLeft or 0) .. ")")
-    senseBtn:SetDisabled((ses.senseLeft or 0) <= 0 or ses.finished or ses.pendingEvent ~= nil)
+    local senseLeft = ses.senseLeft or 0
+    local blocked = ses.finished or ses.pendingEvent ~= nil or ses.pendingDefeat
+    if senseLeft > 0 then
+        senseBtn:SetText("神识(" .. senseLeft .. ")")
+        senseBtn:SetVariant("secondary")
+        senseBtn:SetDisabled(blocked)
+    elseif AdService.Remaining(G.state, "travel_sense") > 0 then
+        senseBtn:SetText("补神识")
+        senseBtn:SetVariant("primary")
+        senseBtn:SetDisabled(blocked)
+    else
+        senseBtn:SetText("神识(0)")
+        senseBtn:SetVariant("secondary")
+        senseBtn:SetDisabled(true)
+    end
 
-    evacBtn:SetDisabled(ses.finished or ses.pendingEvent ~= nil)
+    evacBtn:SetDisabled(blocked)
     if (p.attr.qixue <= p.attr.qixueMax * 0.38) or (ses.layer >= ses.maxLayer) then
         evacBtn:SetVariant("primary")
     else
@@ -433,13 +466,14 @@ local function refreshRealmView()
         descendBtn:SetDisabled(true)
     elseif ses.portalFound then
         descendBtn:SetText("深入下层")
-        descendBtn:SetDisabled(ses.finished or ses.pendingEvent ~= nil)
+        descendBtn:SetDisabled(blocked)
     else
         descendBtn:SetText("寻古门")
         descendBtn:SetDisabled(true)
     end
 
     refreshChestModal()
+    refreshDefeatModal()
     refreshSettleModal()
 end
 
@@ -448,12 +482,13 @@ end
 -- ---------------------------------------------------------------------------
 function TravelScreen.Build(onBack)
     -- 1. 世界八荒舆图视图（未入秘境时显示）
+    mapCostLbl = UI.Label { text = "耗时30天", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft }
     local topBar = UI.Row {
         width = "100%", height = 40, paddingRight = 108, alignItems = "center", justifyContent = "space-between",
         children = {
             Components.GameButton { text = "返回", width = 68, height = 34, fontSize = 14, onClick = onBack },
             UI.Label { text = "八荒历练", fontSize = 18, fontWeight = "bold", fontColor = C.ink },
-            UI.Label { text = "消耗15天", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft },
+            mapCostLbl,
         },
     }
 
@@ -562,7 +597,7 @@ function TravelScreen.Build(onBack)
         onTapTile = function(idx, cx, cy)
             local ses = G.travelSession
             if not ses or ses.finished then return end
-            local ok, res = Travel.RevealTile(G.state, ses, idx)
+            local ok, res = Travel.RevealTile(G.state, ses, idx, nil, canAdRevive(ses))
             if not ok then
                 if res then G.Toast(res, "info") end
                 return
@@ -589,11 +624,27 @@ function TravelScreen.Build(onBack)
         text = "神识(2)", variant = "secondary", width = 96, height = 46, fontSize = 13,
         onClick = function()
             local ses = G.travelSession
-            local ok, _, msg = Travel.UseSense(G.state, ses)
-            if not ok then G.Toast(msg, "info"); return end
-            Audio.PlaySFX("click")
-            G.Toast(msg, "gold")
-            refreshRealmView()
+            if not ses or ses.finished or ses.pendingDefeat or ses.pendingEvent then return end
+            if (ses.senseLeft or 0) > 0 then
+                local ok, _, msg = Travel.UseSense(G.state, ses)
+                if not ok then G.Toast(msg, "info"); return end
+                Audio.PlaySFX("click")
+                G.Toast(msg, "gold")
+                refreshRealmView()
+            elseif AdService.Remaining(G.state, "travel_sense") > 0 then
+                senseBtn:SetDisabled(true)
+                senseBtn:SetText("加载中")
+                AdService.ShowRewarded(G.state, "travel_sense", {
+                    onRestore = function() refreshRealmView() end,
+                    onReward = function()
+                        Travel.RefillSense(ses, 2)
+                        Audio.PlaySFX("success")
+                        G.Toast("神识探查+2次", "gold")
+                        refreshRealmView()
+                    end,
+                    onFail = function() G.Toast("广告暂未就绪", "info") end,
+                })
+            end
         end,
     }
     evacBtn = Components.GameButton {
@@ -652,7 +703,7 @@ function TravelScreen.Build(onBack)
     chestBtnA = Components.GameButton {
         text = "稳妥取宝", variant = "secondary", grow = true, height = 44,
         onClick = function()
-            Travel.ResolveEvent(G.state, G.travelSession, "a")
+            Travel.ResolveEvent(G.state, G.travelSession, "a", nil, canAdRevive(G.travelSession))
             Audio.PlaySFX("click")
             G.Bump(); refreshRealmView()
         end,
@@ -660,7 +711,7 @@ function TravelScreen.Build(onBack)
     chestBtnB = Components.GameButton {
         text = "强启秘宝", variant = "primary", grow = true, height = 44,
         onClick = function()
-            Travel.ResolveEvent(G.state, G.travelSession, "b")
+            Travel.ResolveEvent(G.state, G.travelSession, "b", nil, canAdRevive(G.travelSession))
             Audio.PlaySFX("click")
             G.Bump(); refreshRealmView()
         end,
@@ -670,7 +721,7 @@ function TravelScreen.Build(onBack)
         blockOutside = true,
         zIndex = 72,
         onClose = function()
-            Travel.ResolveEvent(G.state, G.travelSession, "a")
+            Travel.ResolveEvent(G.state, G.travelSession, "a", nil, canAdRevive(G.travelSession))
             Audio.PlaySFX("click")
             G.Bump(); refreshRealmView()
         end,
@@ -682,6 +733,65 @@ function TravelScreen.Build(onBack)
         },
     }
     chestModal:SetVisible(false)
+
+    -- 3.5 气血耗尽危在旦夕（看广告金蝉脱壳保包 / 重伤撤回）
+    defeatSummaryLbl = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
+    defeatReviveBtn = Components.GameButton {
+        text = "金蝉脱壳", variant = "primary", grow = true, height = 44, fontSize = 14,
+        onClick = function()
+            local ses = G.travelSession
+            if not ses or not ses.pendingDefeat then return end
+            defeatReviveBtn:SetDisabled(true)
+            defeatReviveBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "travel_revive", {
+                onRestore = function() refreshDefeatModal() end,
+                onReward = function()
+                    Travel.ReviveByAd(G.state, ses)
+                    defeatModal:SetVisible(false)
+                    Audio.PlaySFX("success")
+                    G.Toast("金蝉脱壳，满囊再探", "gold")
+                    G.Bump(); refreshRealmView()
+                end,
+                onFail = function() G.Toast("广告暂未就绪", "info") end,
+            })
+        end,
+    }
+    defeatModal = Components.ModalShell {
+        title = "危在旦夕",
+        height = 316,
+        maxWidth = 340,
+        zIndex = 76,
+        blockOutside = true,
+        hideClose = true,
+        children = {
+            UI.Row {
+                width = "100%", justifyContent = "center",
+                children = { Components.HeroStage { width = 96, height = 96, imgPath = "image/travel/tile_beast.png", glowColor = C.bad } },
+            },
+            UI.Column {
+                width = "100%", height = 46, justifyContent = "center", gap = 4,
+                children = {
+                    UI.Label { text = "气血已尽，撤回将失半数战利品", fontSize = 14, fontWeight = "normal", fontColor = C.bad, width = "100%", textAlign = "center" },
+                    defeatSummaryLbl,
+                },
+            },
+            UI.Row {
+                width = "100%", gap = 10,
+                children = {
+                    Components.GameButton {
+                        text = "重伤撤回", variant = "secondary", grow = true, height = 44, fontSize = 14,
+                        onClick = function()
+                            Travel.ConfirmDefeat(G.state, G.travelSession)
+                            defeatModal:SetVisible(false)
+                            G.Bump(); refreshRealmView()
+                        end,
+                    },
+                    defeatReviveBtn,
+                },
+            },
+        },
+    }
+    defeatModal:SetVisible(false)
 
     -- 4. 撤离 / 战败结算弹窗（定高 0px 跳变）
     settleTitleLbl   = UI.Label { text = "满载而归", fontSize = 20, fontWeight = "bold", fontColor = C.good, width = "100%", textAlign = "center" }
@@ -716,7 +826,7 @@ function TravelScreen.Build(onBack)
     root = UI.Panel {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
         backgroundColor = C.paper,
-        children = { mapView, realmView, chestModal, settleModal },
+        children = { mapView, realmView, chestModal, defeatModal, settleModal },
     }
     root:SetVisible(false)
     return root
@@ -735,6 +845,10 @@ function TravelScreen.Refresh()
     local loc = TravelData.LOCATIONS[selectedLoc]
     if loc then
         local unlocked = Travel.IsUnlocked(G.state, loc.id)
+        local days = Travel.DurationDays(loc)
+        if mapCostLbl then
+            mapCostLbl:SetText(days >= 360 and string.format("耗时%d年", floor(days / 360)) or string.format("耗时%d天", days))
+        end
         locNameLbl:SetText(loc.name .. (unlocked and "" or "（未解锁）"))
         local reqR = Defs.REALMS[loc.reqRealm].name
         locDescLbl:SetText(unlocked and loc.desc or string.format("需达%s·%d层", reqR, loc.reqStage))

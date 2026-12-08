@@ -12,11 +12,17 @@ local AdService = {
 }
 
 AdService.DAILY_LIMITS = {
-    fuyuan  = 3, -- 福缘灵石
-    extra   = 5, -- 出丹结算+1颗
-    recover = 3, -- 挽回50%药材
-    spring  = 3, -- 药圃灵泉
-    market  = 2, -- 坊市刷新
+    fuyuan        = 3, -- 福缘灵石
+    extra         = 5, -- 出丹结算+1颗
+    recover       = 3, -- 挽回50%药材
+    spring        = 3, -- 药圃灵泉
+    market        = 2, -- 坊市刷新
+    lifespan      = 2, -- 天机续寿+15年
+    travel_sense  = 3, -- 秘境补神识+2
+    travel_revive = 2, -- 秘境金蝉脱壳保囊
+    break_boost   = 2, -- 道友护法破境+15%
+    break_save    = 2, -- 固本挽修保修为寿元
+    retry_fire    = 3, -- 逆转炉火重控火
 }
 
 -- 可由平台适配层注入；无 SDK 时返回未配置，测试可替换

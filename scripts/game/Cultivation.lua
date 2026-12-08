@@ -227,7 +227,7 @@ function Cultivation.BreakRate(state, pillQuality)
     end
     -- 大境界突破
     local base = Cultivation.BASE_RATE[p.realm] or 0.30
-    local bonus = p.attr.genji * 0.03 + p.attr.xinjing * 0.05
+    local bonus = p.attr.genji * 0.03 + p.attr.xinjing * 0.05 + ((p.breakBoost or 0) / 100)
     if pillQuality then
         if pillQuality >= 95 then return 1.0 end
         if pillQuality >= 80 then bonus = bonus + 0.20
@@ -236,7 +236,7 @@ function Cultivation.BreakRate(state, pillQuality)
     return min(1.0, base + bonus)
 end
 
---- 执行突破：返回 { ok, major, ascended, msg }
+--- 执行突破：返回 { ok, major, ascended, lostCult, lostLife, msg }
 function Cultivation.AttemptBreak(state, pillQuality, rng)
     local p = state.player
     local req = Cultivation.ReqCult(p.realm, p.stage)
@@ -252,6 +252,7 @@ function Cultivation.AttemptBreak(state, pillQuality, rng)
     end
 
     local rate = Cultivation.BreakRate(state, pillQuality)
+    p.breakBoost = 0
     local roll = rng and rng() or math.random()
     if p.realm == 1 and p.stage == 3 then
         state.flags.firstBreakDone = true
@@ -278,10 +279,61 @@ function Cultivation.AttemptBreak(state, pillQuality, rng)
             return { ok = true, major = true, msg = "大境突破：" .. Cultivation.RealmText(p) }
         end
     else
-        p.cult = floor(p.cult * 0.70)
-        p.lifespan = max(floor(p.age) + 1, p.lifespan - 5)
-        return { ok = false, major = major, msg = "突破失利，修为损三成" }
+        local newCult = floor(p.cult * 0.70)
+        local lostCult = max(0, p.cult - newCult)
+        local lostLife = major and (10 * (p.realm or 1)) or 5
+        p.cult = newCult
+        p.lifespan = max(floor(p.age) + 1, p.lifespan - lostLife)
+        return {
+            ok = false, major = major, lostCult = lostCult, lostLife = lostLife,
+            msg = string.format("突破失利，损修为%d 寿-%d年", lostCult, lostLife),
+        }
     end
+end
+
+function Cultivation.RestoreBreakLoss(state, lostCult, lostLife)
+    local p = state and state.player
+    if not p then return false end
+    p.cult = (p.cult or 0) + max(0, floor(lostCult or 0))
+    p.lifespan = (p.lifespan or 100) + max(0, floor(lostLife or 0))
+    return true
+end
+
+--- 统计与查找背包中最适合续命的延寿丹
+function Cultivation.CountLifespanPills(state)
+    local total = 0
+    local best = nil
+    for pillId, piles in pairs((state and state.pills) or {}) do
+        local p = Pills.byId[pillId]
+        local yrs = p and p.effect and p.effect.shouyuan
+        if yrs and yrs > 0 then
+            for slotIdx, slot in ipairs(piles) do
+                if (slot[3] or 0) > 0 then
+                    total = total + slot[3]
+                    if not best or yrs > best.years then
+                        best = { pillId = pillId, slotIdx = slotIdx, name = p.name, years = yrs }
+                    end
+                end
+            end
+        end
+    end
+    return total, best
+end
+
+function Cultivation.FindBestLifespanPill(state)
+    local total, best = Cultivation.CountLifespanPills(state)
+    return best, total
+end
+
+function Cultivation.BestKnownPillId(state)
+    local bestId, bestQ = nil, -1
+    for id, rec in pairs((state and state.known) or {}) do
+        if (rec.bestQ or 0) > bestQ then
+            bestQ = rec.bestQ
+            bestId = id
+        end
+    end
+    return bestId
 end
 
 --- 轮回重修（保留丹录、药录、50% 丹道等级、天赋点、阿橘好感、陈设）

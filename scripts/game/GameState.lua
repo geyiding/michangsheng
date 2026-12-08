@@ -573,9 +573,46 @@ function G.ApplyBrewOutcome(r)
     elseif s.flags.tutorial == 5 then s.flags.tutorial = 6
     elseif s.flags.tutorial == 6 then s.flags.tutorial = 99 end
 
-    G.AdvanceTime(3, true)
+    local brewGrade = (r.pill and r.pill.grade) or s.furnace or 1
+    local brewDays = (Defs.BREW_DAYS and Defs.BREW_DAYS[brewGrade]) or 15
+    G.AdvanceTime(brewDays, true)
     Achievements.CheckAll(s)
     Save.SaveLocal(s)
+end
+
+--- 逆转炉火：保留原配伍药材立即重开一轮控火（消耗 1 颗刚产出的废丹记录，不再扣草药）
+function G.RetryLastBrew()
+    local s = G.state
+    local pr = G.pendingResult
+    local lr = G.lastResult
+    if not s or not pr or not lr or lr.ok then return false, "无可重炼废丹" end
+
+    local fid = lr.pill and lr.pill.id
+    if fid and s.pills[fid] and s.pills[fid][1] and s.pills[fid][1][3] > 0 then
+        s.pills[fid][1][3] = s.pills[fid][1][3] - 1
+        if s.pills[fid][1][3] <= 0 then table.remove(s.pills[fid], 1) end
+    end
+
+    local preview = Alchemy.Analyze(pr.grid, { furnace = s.furnace, season = G.SeasonWx(), known = s.known })
+    local herbTemp = (preview and preview.T) or 0
+    local wenhuo = (preview and preview.affix and preview.affix.wenhuo) and true or false
+    local mods = Talents.GetAlchemyModifiers(s)
+
+    G.lastResult = nil
+    G.fireSession = Fire.NewSession({
+        furnace = s.furnace,
+        herbTemp = herbTemp,
+        wenhuo = wenhuo,
+        shenshi = s.player.attr.shenshi,
+        bandTalent = mods.bandBonus,
+        explodeBonus = mods.explodeBonus,
+        autoWenhuo = mods.autoWenhuo,
+        tutorialEasy = (G.brewCount <= 3),
+    })
+    G.screen = "fire"
+    Audio.PlaySFX("ding")
+    G.Bump()
+    return true
 end
 
 --- 一键量产（需该丹方熟练度 >= 10，火候取历史最好 × massFireMult，不出神品）

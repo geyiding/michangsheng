@@ -195,6 +195,37 @@ do
     s.known["juqi"] = { bestQ = 88, bestWen = 2, count = 5 }
     Cultivation.Rebirth(s, "juqi")
     check(s.rebirth == 1 and s.known["juqi"] ~= nil and s.unlockedRecipes["juqi"], "轮回保留丹录与前世丹方")
+
+    -- 延寿丹检索 + 天机续寿广告限额 + 渡劫飞升判定
+    s.pills.yishou = { { 60, 0, 1 } }
+    s.pills.xuming = { { 60, 0, 2 } }
+    local bestL, cntL = Cultivation.FindBestLifespanPill(s)
+    check(cntL == 3 and bestL and bestL.pillId == "xuming" and bestL.years == 5, "延寿丹检索应选续命年数最高者")
+    check(AdService.Remaining(s, "lifespan") == 2, "每日天机续寿广告限额应为2")
+
+    -- 道友护法加成 + 大境界破境失败扣寿与固本挽修挽回
+    s.player.realm = 2
+    s.player.stage = 4
+    s.player.cult = Cultivation.ReqCult(2, 4)
+    s.player.lifespan = 200
+    s.player.breakBoost = 15
+    local rWithBoost = Cultivation.BreakRate(s, 60)
+    s.player.breakBoost = 0
+    local rNoBoost = Cultivation.BreakRate(s, 60)
+    check(math.abs((rWithBoost - rNoBoost) - 0.15) < 1e-6, "道友护法应提升15%破境率")
+    local brFail = Cultivation.AttemptBreak(s, 60, function() return 0.99 end)
+    check(brFail and not brFail.ok and brFail.lostCult > 0 and brFail.lostLife == 20, "筑基破金丹失败应损三成修为与20年寿元")
+    local lifeAfterFail = s.player.lifespan
+    local cultAfterFail = s.player.cult
+    Cultivation.RestoreBreakLoss(s, brFail.lostCult, brFail.lostLife)
+    check(s.player.lifespan == lifeAfterFail + 20 and s.player.cult == cultAfterFail + brFail.lostCult, "固本挽修应全额返还修为与寿元")
+
+    -- 渡劫飞升判定
+    s.player.realm = 6
+    s.player.stage = 1
+    s.player.cult = Cultivation.ReqCult(6, 1)
+    local asc = Cultivation.AttemptBreak(s, 95, function() return 0.1 end)
+    check(asc and asc.ok and asc.ascended and s.ascended, "渡劫期破境应触发飞升毕业标记")
 end
 
 -- 4) 药圃 + 坊市 + 历练 + 委托 + 天赋 + 成就 + 风水
@@ -238,9 +269,34 @@ do
         Travel.Evacuate(s, ses)
     end
     check(ses.finished, "历练顺利结算")
+    check(Travel.DurationDays(require("data/TravelData").byId.houshan) == 30 and Travel.DurationDays(require("data/TravelData").byId.kunlun) == 1080, "历练耗日按地区品阶梯增")
+
+    -- 秘境神识补充 + 重伤金蝉脱壳保囊
+    local okD, sesD = Travel.Start(s, "houshan", function() return 0.2 end)
+    check(okD and Travel.RefillSense(sesD, 2) and sesD.senseLeft >= 4, "补神识可追加探查次数")
+    s.player.attr.qixue = 1
+    s.player.reviveCount = 0
+    for idx = 1, 12 do
+        if sesD.tiles[idx].kind == "beast" then
+            Travel.RevealTile(s, sesD, idx, function() return 0.2 end, true)
+            break
+        end
+    end
+    check(sesD.pendingDefeat and not sesD.finished, "触发广告兜底时重伤应先挂起等待金蝉脱壳")
+    check(Travel.ReviveByAd(s, sesD) and not sesD.pendingDefeat and s.player.attr.qixue > 1, "金蝉脱壳应满囊复活")
+
     s.pills.huichun = { { 60, 0, 2 } }
     local bestHeal, healCnt = Travel.FindBestHealPill(s)
     check(bestHeal and bestHeal.pillId == "huichun" and healCnt == 2, "可检索秘境随身回血丹")
+
+    -- 失败逆转炉火重控火
+    G.Init()
+    G.ApplyRecipe("juqi")
+    G.StartManualBrew()
+    G.fireSession.exploded = true
+    G.fireSession.finished = true
+    local failR = G.FinishFireSession()
+    check(failR and not failR.ok and G.RetryLastBrew() and G.screen == "fire" and G.fireSession ~= nil, "炼丹失败逆转炉火应免草药重开火候")
 
     -- 委托
     s.pills.juqi = { { 70, 0, 5 } }

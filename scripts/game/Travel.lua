@@ -71,18 +71,12 @@ local function scaleQty(mult, rfn)
     return max(1, base)
 end
 
-local function checkDefeat(state, session, msg)
+function Travel.ConfirmDefeat(state, session)
+    if not session then return false end
     local p = state.player
-    if p.attr.qixue > 0 then return false, msg end
-
-    if (p.reviveCount or 0) > 0 then
-        p.reviveCount = p.reviveCount - 1
-        p.attr.qixue = max(1, floor(p.attr.qixueMax * 0.5))
-        return false, (msg ~= "" and (msg .. "，护命丹救险") or "护命丹显灵救险")
-    end
-
     session.defeated = true
     session.finished = true
+    session.pendingDefeat = false
     session.pendingEvent = nil
     local loot = session.loot
     for k, v in pairs(loot.herbs) do loot.herbs[k] = max(0, floor(v * 0.5)) end
@@ -93,6 +87,49 @@ local function checkDefeat(state, session, msg)
     session.settledLog = "气血耗尽，减半撤回"
     session.lastLog = session.settledLog
     Travel.ApplyLoot(state, loot)
+    return true, session.settledLog
+end
+
+function Travel.ReviveByAd(state, session)
+    if not session or not session.pendingDefeat then return false end
+    local p = state.player
+    session.pendingDefeat = false
+    session.adRevived = true
+    p.attr.qixue = max(1, floor(p.attr.qixueMax * 0.6))
+    session.lastLog = "金蝉脱壳！满囊再探"
+    return true, session.lastLog
+end
+
+function Travel.RefillSense(session, amount)
+    if not session or session.finished then return false end
+    session.senseLeft = (session.senseLeft or 0) + (amount or 2)
+    session.lastLog = "神识回复+" .. (amount or 2)
+    return true, session.lastLog
+end
+
+function Travel.DurationDays(loc)
+    local grade = (loc and loc.matGrade) or 1
+    return (Defs.TRAVEL_DAYS and Defs.TRAVEL_DAYS[grade]) or 30
+end
+
+local function checkDefeat(state, session, msg, allowAdRevive)
+    local p = state.player
+    if p.attr.qixue > 0 then return false, msg end
+
+    if (p.reviveCount or 0) > 0 then
+        p.reviveCount = p.reviveCount - 1
+        p.attr.qixue = max(1, floor(p.attr.qixueMax * 0.5))
+        return false, (msg ~= "" and (msg .. "，护命丹救险") or "护命丹显灵救险")
+    end
+
+    if allowAdRevive and not session.adRevived then
+        session.pendingDefeat = true
+        session.pendingEvent = nil
+        session.lastLog = "气血耗尽，危在旦夕"
+        return true, session.lastLog
+    end
+
+    Travel.ConfirmDefeat(state, session)
     return true, session.settledLog
 end
 
@@ -116,13 +153,15 @@ function Travel.Start(state, locId, rng, onNewTerm)
     local p = state.player
     local tiles, cfg = buildLayerTiles(loc, 1, rfn)
     local senseLeft = min(5, 2 + floor(((p.attr and p.attr.shenshi) or 0) / 5))
+    local days = Travel.DurationDays(loc)
 
     state.visitedLocs[locId] = true
-    Calendar.AdvanceDays(state, 15, true, onNewTerm)
+    Calendar.AdvanceDays(state, days, true, onNewTerm)
 
     return true, {
         locId = locId,
         loc = loc,
+        daysCost = days,
         layer = 1,
         maxLayer = #TravelData.LAYERS,
         layerName = cfg.name,
@@ -132,6 +171,8 @@ function Travel.Start(state, locId, rng, onNewTerm)
         portalFound = false,
         senseLeft = senseLeft,
         pendingEvent = nil,
+        pendingDefeat = false,
+        adRevived = false,
         chestIdx = 0,
         loot = { herbs = {}, frags = {}, mats = {}, stones = 0, extraQ = 0 },
         finished = false,
@@ -143,8 +184,9 @@ function Travel.Start(state, locId, rng, onNewTerm)
 end
 
 --- 翻开第 idx 号迷雾盲盒石板
-function Travel.RevealTile(state, session, idx, rng)
+function Travel.RevealTile(state, session, idx, rng, allowAdRevive)
     if not session or session.finished then return false, "历练已结束" end
+    if session.pendingDefeat then return false, "危在旦夕，请先抉择" end
     if session.pendingEvent then return false, "请先抉择奇遇" end
     local tile = session.tiles and session.tiles[idx]
     if not tile then return false, "石板不存在" end
@@ -222,14 +264,14 @@ function Travel.RevealTile(state, session, idx, rng)
         end
     end
 
-    local _, finalMsg = checkDefeat(state, session, msg)
+    local _, finalMsg = checkDefeat(state, session, msg, allowAdRevive)
     session.lastLog = finalMsg
     return true, { tile = tile, msg = finalMsg, needEvent = (session.pendingEvent ~= nil) }
 end
 
 --- 抉择秘匣奇遇 ("a" 稳妥 / "b" 博弈)
-function Travel.ResolveEvent(state, session, choice, rng)
-    if not session or session.finished or not session.pendingEvent then return nil end
+function Travel.ResolveEvent(state, session, choice, rng, allowAdRevive)
+    if not session or session.finished or session.pendingDefeat or not session.pendingEvent then return nil end
     local ev = session.pendingEvent.event
     local loc = session.loc
     local p = state.player
@@ -300,7 +342,7 @@ function Travel.ResolveEvent(state, session, choice, rng)
     end
 
     session.pendingEvent = nil
-    local _, finalMsg = checkDefeat(state, session, msg)
+    local _, finalMsg = checkDefeat(state, session, msg, allowAdRevive)
     session.lastLog = finalMsg
     return finalMsg
 end
@@ -310,6 +352,7 @@ Travel.Choose = Travel.ResolveEvent
 --- 神识探查：透视至多 3 块未翻迷雾石板的气息光晕（金=大宝/古门，绿=灵草/灵泉，红=妖兽）
 function Travel.UseSense(state, session, rng)
     if not session or session.finished then return false, 0, "历练已结束" end
+    if session.pendingDefeat then return false, 0, "危在旦夕，请先抉择" end
     if session.pendingEvent then return false, 0, "先完成当前奇遇" end
     if (session.senseLeft or 0) <= 0 then return false, 0, "神识次数已尽" end
 
@@ -353,6 +396,7 @@ end
 --- 踏入更深一层（收益倍率提升、险境伤害亦略增）
 function Travel.Descend(state, session, rng)
     if not session or session.finished then return false, "历练已结束" end
+    if session.pendingDefeat then return false, "危在旦夕，请先抉择" end
     if session.pendingEvent then return false, "先完成当前奇遇" end
     if not session.portalFound then return false, "尚未找到秘境古门" end
     if session.layer >= session.maxLayer then return false, "已达秘境最深处" end
@@ -373,6 +417,7 @@ end
 --- 见好就收：带着临时行囊 100% 落袋撤离
 function Travel.Evacuate(state, session)
     if not session then return false, "无进行中历练" end
+    if session.pendingDefeat then return false, "危在旦夕，请先抉择" end
     if session.finished then return true, session.settledLog end
     session.finished = true
     session.evacuated = true

@@ -110,18 +110,21 @@ function Components.ModalShell(opts)
         text = opts.title or "", fontSize = 18, fontWeight = "bold",
         fontColor = C.ink, textAlign = "center",
     }
+    local headerChildren = {
+        NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "pill_bar" },
+        titleLbl,
+    }
+    if not opts.hideClose then
+        headerChildren[#headerChildren + 1] = UI.Panel {
+            position = "absolute", right = 6, top = 5, width = 32, height = 32,
+            alignItems = "center", justifyContent = "center",
+            children = { Icons.Widget { kind = "close", size = 22 } },
+            onClick = function() if opts.onClose then opts.onClose() end end,
+        }
+    end
     local header = UI.Row {
         width = "100%", height = 42, alignItems = "center", justifyContent = "center",
-        children = {
-            NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "pill_bar" },
-            titleLbl,
-            UI.Panel {
-                position = "absolute", right = 6, top = 5, width = 32, height = 32,
-                alignItems = "center", justifyContent = "center",
-                children = { Icons.Widget { kind = "close", size = 22 } },
-                onClick = function() if opts.onClose then opts.onClose() end end,
-            },
-        },
+        children = headerChildren,
     }
     local bodyCol = UI.Column {
         width = "100%", gap = 10,

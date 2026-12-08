@@ -24,7 +24,7 @@ local FAIL_ADVICE = {
     raw     = "火候不足：多留温度于金区",
 }
 
-local root, heroStage, titleLbl, tierLbl, statLbl, comboLbl, adviceLbl, adBtn
+local root, heroStage, titleLbl, tierLbl, statLbl, comboLbl, adviceLbl, adBtn, retryAdBtn
 local adUsed = false
 
 function ResultScreen.Build(onDone, onAgain)
@@ -48,11 +48,12 @@ function ResultScreen.Build(onDone, onAgain)
             local slot = r.ok and "extra" or "recover"
             local idleTxt = r.ok and "再加一颗" or "挽回药材"
             adBtn:SetDisabled(true)
-            adBtn:SetText("广告加载中")
+            retryAdBtn:SetDisabled(true)
+            adBtn:SetText("加载中")
             AdService.ShowRewarded(G.state, slot, {
                 onRestore = function()
                     adBtn:SetText(idleTxt)
-                    adBtn:SetDisabled(adUsed)
+                    ResultScreen.Refresh()
                 end,
                 onReward = function()
                     adUsed = true
@@ -76,6 +77,32 @@ function ResultScreen.Build(onDone, onAgain)
             })
         end,
     }
+
+    retryAdBtn = Components.GameButton {
+        text = "逆转炉火", variant = "primary", grow = true,
+        onClick = function()
+            local r = G.lastResult
+            if not r or r.ok or adUsed or not G.pendingResult then return end
+            adBtn:SetDisabled(true)
+            retryAdBtn:SetDisabled(true)
+            retryAdBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "retry_fire", {
+                onRestore = function()
+                    retryAdBtn:SetText("逆转炉火")
+                    ResultScreen.Refresh()
+                end,
+                onReward = function()
+                    adUsed = true
+                    G.RetryLastBrew()
+                    G.Toast("逆转炉火，重掌火候", "gold")
+                end,
+                onFail = function()
+                    G.Toast("广告暂未就绪", "info")
+                end,
+            })
+        end,
+    }
+    retryAdBtn:SetVisible(false)
 
     local storeBtn = Components.GameButton {
         text = "入丹柜", variant = "secondary", grow = true,
@@ -102,7 +129,7 @@ function ResultScreen.Build(onDone, onAgain)
             statLbl,
             comboLbl,
             adviceLbl,
-            UI.Row { width = "100%", gap = 10, children = { adBtn } },
+            UI.Row { width = "100%", gap = 10, children = { adBtn, retryAdBtn } },
             UI.Row { width = "100%", gap = 10, children = { storeBtn, againBtn } },
         },
     }
@@ -136,6 +163,7 @@ function ResultScreen.Refresh()
         adBtn:SetVisible(r.tier.id ~= "shen")
         adBtn:SetText("再加一颗")
         adBtn:SetDisabled(not canAd)
+        retryAdBtn:SetVisible(false)
     else
         heroStage.glowColor = C.bad
         titleLbl:SetText("炼丹失败 · " .. (r.pill and r.pill.name or "废丹"))
@@ -150,6 +178,11 @@ function ResultScreen.Refresh()
         adBtn:SetVisible(true)
         adBtn:SetText("挽回药材")
         adBtn:SetDisabled(not canRec)
+
+        local canRetry = (not adUsed) and (G.pendingResult ~= nil) and (AdService.Remaining(G.state, "retry_fire") > 0)
+        retryAdBtn:SetVisible(true)
+        retryAdBtn:SetText("逆转炉火")
+        retryAdBtn:SetDisabled(not canRetry)
     end
 end
 
