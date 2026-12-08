@@ -279,6 +279,22 @@ do
     check(ses.finished, "历练顺利结算")
     check(Travel.DurationDays(require("data/TravelData").byId.houshan) == 30 and Travel.DurationDays(require("data/TravelData").byId.kunlun) == 1080, "历练耗日按地区品阶梯增")
 
+    -- 无限深入：第 4 层起继续生成，且收益倍率随深度递增
+    local TD = require("data/TravelData")
+    local deepCfg = TD.LayerConfig(10)
+    check(deepCfg and deepCfg.counts.portal == 1 and deepCfg.mult > TD.LAYERS[3].mult, "第4层起无限生成且必有古门")
+    s.player.attr.qixue, s.player.attr.qixueMax = 99999, 99999
+    local okInf, sesInf = Travel.Start(s, "houshan", function() return 0.1 end)
+    check(okInf, "无限秘境开启")
+    sesInf.layer = 3 -- 模拟已探至第 3 层，继续向下验证无上限
+    for layer = 4, 6 do
+        sesInf.portalFound = true
+        check(Travel.Descend(s, sesInf, function() return 0.1 end) and sesInf.layer == layer, "可无限深入第" .. layer .. "层")
+        check(sesInf.mult > 2.2, "第" .. layer .. "层收益倍率提升")
+    end
+    Travel.Evacuate(s, sesInf)
+    check(sesInf.finished and sesInf.evacuated, "无限深入后可正常撤离结算")
+
     -- 秘境神识补充 + 重伤金蝉脱壳保囊
     local okD, sesD = Travel.Start(s, "houshan", function() return 0.2 end)
     check(okD and Travel.RefillSense(sesD, 2) and sesD.senseLeft >= 4, "补神识可追加探查次数")

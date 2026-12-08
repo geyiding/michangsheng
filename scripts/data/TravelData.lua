@@ -1,5 +1,5 @@
 -- ============================================================================
--- TravelData：8 处历练地点、3 层秘境盲盒盘面与奇遇秘匣（每句 ≤ 18 字）
+-- TravelData：8 处历练地点、无限层秘境盲盒盘面与奇遇秘匣（每句 ≤ 18 字）
 -- ============================================================================
 
 local TravelData = {}
@@ -69,7 +69,7 @@ for i, loc in ipairs(TravelData.LOCATIONS) do
     TravelData.byId[loc.id] = loc
 end
 
--- 秘境三层递进配置（每层 4×3 = 12 格迷雾石板）
+-- 秘境前三层基础配置（每层 4×3 = 12 格迷雾石板）；第 4 层起由 LayerConfig 无限生成
 TravelData.LAYERS = {
     {
         layer = 1, name = "外围", mult = 1.0, dmgMult = 0.85,
@@ -81,9 +81,26 @@ TravelData.LAYERS = {
     },
     {
         layer = 3, name = "深处", mult = 2.2, dmgMult = 1.45,
-        counts = { herb = 2, mat = 2, stone = 1, spring = 1, chest = 1, frag = 2, beast = 3 },
+        counts = { portal = 1, herb = 1, mat = 2, stone = 1, spring = 1, chest = 1, frag = 2, beast = 3 },
     },
 }
+
+-- 第 4 层起无限深入：层名循环、收益与危险随深度线性增长，石板构成固定且必有古门
+---@type string[]
+local DEEP_NAMES = { "深渊", "幽冥", "黄泉", "忘川", "无间" }
+
+function TravelData.LayerConfig(layerIdx)
+    local cfg = TravelData.LAYERS[layerIdx]
+    if cfg then return cfg end
+    local extra = layerIdx - #TravelData.LAYERS
+    return {
+        layer = layerIdx,
+        name = DEEP_NAMES[1 + (extra - 1) % #DEEP_NAMES],
+        mult = 2.2 + 0.55 * extra,
+        dmgMult = 1.45 + 0.22 * extra,
+        counts = { portal = 1, herb = 2, mat = 1, stone = 1, spring = 1, chest = 1, frag = 2, beast = 3 },
+    }
+end
 
 -- 秘匣奇遇（二选一，每句 ≤ 16 字，按钮 ≤ 6 字）
 TravelData.CHEST_EVENTS = {

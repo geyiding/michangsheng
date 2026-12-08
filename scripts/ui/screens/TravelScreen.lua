@@ -53,9 +53,17 @@ local mapWidget, mapCostLbl, locNameLbl, locDescLbl, startBtn
 local realmLayerLbl, hpBarWidget, tickerLbl
 local bagHerbLbl, bagFragLbl, bagMatLbl, bagStoneLbl, healBtn
 local boardWidget, senseBtn, evacBtn, descendBtn
-local chestModal, chestStage, chestTitleLbl, chestDescLbl, chestBtnA, chestBtnB
+local chestModal, chestStage, chestTitleLbl, chestDescLbl, chestHintLbl, chestBtnA, chestBtnB
 local defeatModal, defeatSummaryLbl, defeatReviveBtn
-local settleModal, settleTitleLbl, settleSubLbl, settleSummaryLbl, settleExtraLbl, settleOkBtn
+local settleModal, settleScroll, settleTitleLbl, settleSubLbl, settleSummaryLbl, settleExtraLbl, settleOkBtn
+---@type Widget[]
+local settleRows = {}
+---@type Widget[]
+local settleIcons = {}
+---@type Label[]
+local settleNames = {}
+---@type Label[]
+local settleQties = {}
 
 local selectedLoc = 1
 local animClock = 0
@@ -372,6 +380,7 @@ local function refreshChestModal()
     chestStage.imgPath = "image/travel/tile_chest.png"
     chestTitleLbl:SetText(ev.title)
     chestDescLbl:SetText(ev.desc)
+    chestHintLbl:SetText(Travel.EventRewardHint(ses))
     chestBtnA:SetText(ev.aText)
     chestBtnB:SetText(ev.bText)
     chestModal:SetVisible(true)
@@ -390,6 +399,19 @@ local function refreshSettleModal()
     settleSummaryLbl:SetText(string.format("灵草%d · 残页%d · 炉材%d · 灵石+%d", sum.herbs, sum.frags, sum.mats, sum.stones))
     local extra = (ses.loot.extraQ or 0) > 0 and "额外：获老君炉灰（品质+1）" or (ses.defeated and "重伤损耗半数临时收获" or "临时行囊已全额收入丹房")
     settleExtraLbl:SetText(extra)
+
+    local detail = Travel.LootDetail(ses.loot)
+    for i = 1, #settleRows do
+        local item = detail[i]
+        if item then
+            settleRows[i]:SetVisible(true)
+            settleIcons[i].props.kind = item.kind
+            settleNames[i]:SetText(item.name)
+            settleQties[i]:SetText(item.kind == "stone" and ("+" .. Theme.FormatNum(item.qty)) or ("×" .. tostring(item.qty)))
+        else
+            settleRows[i]:SetVisible(false)
+        end
+    end
     settleModal:SetVisible(true)
 end
 
@@ -455,16 +477,13 @@ local function refreshRealmView()
     end
 
     evacBtn:SetDisabled(blocked)
-    if (p.attr.qixue <= p.attr.qixueMax * 0.38) or (ses.layer >= ses.maxLayer) then
+    if p.attr.qixue <= p.attr.qixueMax * 0.38 then
         evacBtn:SetVariant("primary")
     else
         evacBtn:SetVariant("secondary")
     end
 
-    if ses.layer >= ses.maxLayer then
-        descendBtn:SetText("最深层")
-        descendBtn:SetDisabled(true)
-    elseif ses.portalFound then
+    if ses.portalFound then
         descendBtn:SetText("深入下层")
         descendBtn:SetDisabled(blocked)
     else
@@ -700,6 +719,10 @@ function TravelScreen.Build(onBack)
     chestStage = Components.HeroStage { width = 112, height = 112, imgPath = "image/travel/tile_chest.png", glowColor = C.gold }
     chestTitleLbl = UI.Label { text = "封印金匣", fontSize = 18, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
     chestDescLbl = UI.Label { text = "", fontSize = 15, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", textAlign = "center", width = "100%" }
+    chestHintLbl = UI.Label {
+        text = "", fontSize = 12, fontWeight = "normal", fontColor = C.wood,
+        width = "100%", textAlign = "center", whiteSpace = "normal",
+    }
     chestBtnA = Components.GameButton {
         text = "稳妥取宝", variant = "secondary", grow = true, height = 44,
         onClick = function()
@@ -729,6 +752,7 @@ function TravelScreen.Build(onBack)
             UI.Row { width = "100%", justifyContent = "center", children = { chestStage } },
             chestTitleLbl,
             UI.Column { width = "100%", height = 42, justifyContent = "center", children = { chestDescLbl } },
+            UI.Column { width = "100%", height = 22, justifyContent = "center", children = { chestHintLbl } },
             UI.Row { width = "100%", gap = 10, children = { chestBtnA, chestBtnB } },
         },
     }
@@ -798,6 +822,26 @@ function TravelScreen.Build(onBack)
     settleSubLbl     = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.wood, width = "100%", textAlign = "center" }
     settleSummaryLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
     settleExtraLbl   = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, width = "100%", textAlign = "center" }
+
+    -- 明细行固定池（不动态增删控件）：结算时按实际所得逐行显示具体灵草
+    settleRows, settleIcons, settleNames, settleQties = {}, {}, {}, {}
+    local detailChildren = {}
+    for i = 1, 20 do
+        local icon = Icons.Widget { kind = "herb", size = 18 }
+        local nameLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.ink, flexShrink = 1 }
+        local qtyLbl = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = C.wood }
+        local row = UI.Row {
+            width = "100%", height = 24, alignItems = "center", gap = 8, visible = false,
+            children = { icon, nameLbl, UI.Spacer(), qtyLbl },
+        }
+        settleRows[i], settleIcons[i], settleNames[i], settleQties[i] = row, icon, nameLbl, qtyLbl
+        detailChildren[i] = row
+    end
+    settleScroll = UI.ScrollView {
+        width = "100%", height = 150, scrollDirection = "vertical",
+        children = { UI.Column { width = "100%", gap = 2, children = detailChildren } },
+    }
+
     local function closeSettle()
         G.travelSession = nil
         floatNotes = {}
@@ -817,7 +861,9 @@ function TravelScreen.Build(onBack)
         children = {
             settleTitleLbl,
             settleSubLbl,
-            UI.Column { width = "100%", height = 48, justifyContent = "center", gap = 4, children = { settleSummaryLbl, settleExtraLbl } },
+            UI.Label { text = "所得明细", fontSize = 13, fontWeight = "bold", fontColor = C.wood, width = "100%", textAlign = "center" },
+            settleScroll,
+            UI.Column { width = "100%", height = 44, justifyContent = "center", gap = 2, children = { settleSummaryLbl, settleExtraLbl } },
             UI.Row { width = "100%", children = { settleOkBtn } },
         },
     }

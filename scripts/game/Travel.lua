@@ -1,5 +1,5 @@
 -- ============================================================================
--- Travel：秘境 4×3 迷雾盲盒翻格 · 3 层见好就收博弈 · 神识探查 · 随身服丹
+-- Travel：秘境 4×3 迷雾盲盒翻格 · 无限深入见好就收 · 神识探查 · 随身服丹
 -- ============================================================================
 
 local TravelData = require("data/TravelData")
@@ -26,7 +26,7 @@ local function auraOf(kind)
 end
 
 local function buildLayerTiles(loc, layerIdx, rfn)
-    local cfg = TravelData.LAYERS[layerIdx] or TravelData.LAYERS[#TravelData.LAYERS]
+    local cfg = TravelData.LayerConfig(layerIdx)
     local deck = {}
     local order = { "herb", "stone", "mat", "frag", "spring", "chest", "portal", "beast" }
     for _, kind in ipairs(order) do
@@ -60,7 +60,7 @@ end
 
 local function calcDmg(state, session)
     local p = state.player
-    local cfg = TravelData.LAYERS[session.layer] or TravelData.LAYERS[1]
+    local cfg = TravelData.LayerConfig(session.layer)
     local red = min(0.70, (p.attr.tipo or 0) * 0.05)
     return max(1, floor(session.loc.dmg * (cfg.dmgMult or 1.0) * (1 - red) + 0.5))
 end
@@ -163,7 +163,6 @@ function Travel.Start(state, locId, rng, onNewTerm)
         loc = loc,
         daysCost = days,
         layer = 1,
-        maxLayer = #TravelData.LAYERS,
         layerName = cfg.name,
         mult = cfg.mult,
         tiles = tiles,
@@ -234,7 +233,7 @@ function Travel.RevealTile(state, session, idx, rng, allowAdRevive)
         tile.badge = "×" .. qty
         msg = "现" .. Pills.byId[fPick].name .. "残页"
     elseif tile.kind == "spring" then
-        local heal = max(12, floor(p.attr.qixueMax * (0.22 + 0.04 * session.layer)))
+        local heal = max(12, floor(p.attr.qixueMax * min(0.5, 0.22 + 0.04 * session.layer)))
         p.attr.qixue = min(p.attr.qixueMax, p.attr.qixue + heal)
         tile.qty = heal
         tile.badge = "+" .. heal
@@ -242,12 +241,13 @@ function Travel.RevealTile(state, session, idx, rng, allowAdRevive)
     elseif tile.kind == "portal" then
         session.portalFound = true
         tile.badge = "古门"
-        msg = (session.layer < session.maxLayer) and "现秘境古门！可深入" or "已抵最深古门"
+        msg = "现古门：可入第" .. (session.layer + 1) .. "层"
     elseif tile.kind == "chest" then
         session.chestIdx = (session.chestIdx or 0) + 1
         local evIdx = 1 + ((session.chestIdx - 1 + floor(rfn() * #TravelData.CHEST_EVENTS)) % #TravelData.CHEST_EVENTS)
         local ev = TravelData.CHEST_EVENTS[evIdx]
-        session.pendingEvent = { tileIdx = idx, event = ev }
+        -- 预先定下本次奇遇的具体灵草与残页，供弹窗预告与结算保持一致
+        session.pendingEvent = { tileIdx = idx, event = ev, herb = hPick, frag = fPick }
         tile.badge = "奇遇"
         msg = "开启" .. ev.title
     elseif tile.kind == "beast" then
@@ -272,15 +272,16 @@ end
 --- 抉择秘匣奇遇 ("a" 稳妥 / "b" 博弈)
 function Travel.ResolveEvent(state, session, choice, rng, allowAdRevive)
     if not session or session.finished or session.pendingDefeat or not session.pendingEvent then return nil end
-    local ev = session.pendingEvent.event
+    local pending = session.pendingEvent
+    local ev = pending.event
     local loc = session.loc
     local p = state.player
     local loot = session.loot
     local mult = session.mult or 1.0
     local rfn = rng or math.random
 
-    local hPick = loc.herbs[1 + floor(rfn() * #loc.herbs)]
-    local fPick = loc.frags[1 + floor(rfn() * #loc.frags)]
+    local hPick = pending.herb or loc.herbs[1 + floor(rfn() * #loc.herbs)]
+    local fPick = pending.frag or loc.frags[1 + floor(rfn() * #loc.frags)]
     local matKey = "lucai_" .. loc.matGrade
     local dmg = calcDmg(state, session)
     local msg = ""
@@ -399,7 +400,6 @@ function Travel.Descend(state, session, rng)
     if session.pendingDefeat then return false, "危在旦夕，请先抉择" end
     if session.pendingEvent then return false, "先完成当前奇遇" end
     if not session.portalFound then return false, "尚未找到秘境古门" end
-    if session.layer >= session.maxLayer then return false, "已达秘境最深处" end
 
     local rfn = rng or math.random
     local nextLayer = session.layer + 1
@@ -436,6 +436,76 @@ function Travel.LootSummary(loot)
     for _, v in pairs((loot and loot.frags) or {}) do f = f + v end
     for _, v in pairs((loot and loot.mats)  or {}) do m = m + v end
     return { herbs = h, frags = f, mats = m, stones = (loot and loot.stones) or 0 }
+end
+
+--- 临时行囊明细：灵草按品阶→名称排序，随后残页、炉材、灵石
+function Travel.LootDetail(loot)
+    ---@type { kind: string, id: string, name: string, qty: integer, grade?: integer }[]
+    local rows = {}
+    if not loot then return rows end
+
+    for id, n in pairs(loot.herbs or {}) do
+        if n > 0 then
+            local h = Herbs.byId[id]
+            rows[#rows + 1] = {
+                kind = "herb", id = id, name = h and h.name or id,
+                qty = n, grade = h and h.grade or 1,
+            }
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.grade ~= b.grade then return a.grade < b.grade end
+        return a.name < b.name
+    end)
+
+    local frags = {}
+    for id, n in pairs(loot.frags or {}) do
+        if n > 0 then
+            local p = Pills.byId[id]
+            frags[#frags + 1] = { kind = "fragment", id = id, name = (p and p.name or id) .. "残页", qty = n }
+        end
+    end
+    table.sort(frags, function(a, b) return a.name < b.name end)
+    for _, r in ipairs(frags) do rows[#rows + 1] = r end
+
+    local gradeNames = Defs.GRADE_NAME --[[@as string[] ]]
+    local mats = {}
+    for id, n in pairs(loot.mats or {}) do
+        if n > 0 then
+            local g = tonumber(string.match(id, "lucai_(%d+)")) or 1
+            mats[#mats + 1] = { kind = "ding", id = id, name = (gradeNames[g] or "一品") .. "炉材", qty = n, grade = g }
+        end
+    end
+    table.sort(mats, function(a, b) return a.grade < b.grade end)
+    for _, r in ipairs(mats) do rows[#rows + 1] = r end
+
+    if (loot.stones or 0) > 0 then
+        rows[#rows + 1] = { kind = "stone", id = "stones", name = "灵石", qty = loot.stones }
+    end
+    return rows
+end
+
+--- 奇遇弹窗的奖励预告：把本次预定的具体灵草 / 残页明示给玩家
+function Travel.EventRewardHint(session)
+    local pe = session and session.pendingEvent
+    if not pe then return "" end
+    local ev = pe.event
+    local h = Herbs.byId[pe.herb]
+    local fp = Pills.byId[pe.frag]
+    local hname = h and h.name or "灵草"
+    local fname = (fp and fp.name or "丹方") .. "残页"
+    local qty = session.layer >= 2 and 2 or 1
+
+    if ev.id == "sealed_box" then
+        return "稳取 " .. hname .. " ｜ 强启 " .. fname .. "+炉材"
+    elseif ev.id == "old_farmer" then
+        return "得 " .. hname .. "×" .. qty .. " ｜ 20石换 " .. fname .. "+炉材"
+    elseif ev.id == "ancient_ash" then
+        return "残页 " .. fname .. "×" .. qty .. " ｜ 炉灰或灵石"
+    elseif ev.id == "spirit_rabbit" then
+        return "赠 " .. hname .. "×2 ｜ 追宝炉材+灵石"
+    end
+    return ""
 end
 
 --- 统计与查找背包中最适合当前伤势的回血丹药
