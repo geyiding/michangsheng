@@ -412,8 +412,59 @@ function CultivationScreen.Build(onBack)
     }
     breakFailModal:SetVisible(false)
 
-    local breakBtn = Components.GameButton {
-        text = "冲击突破", variant = "primary", grow = true, height = 44, fontSize = 17,
+    local bpTargetLbl, bpGainLbl, bpLossLbl, bpTipLbl, bpBoostBtn, bpConfirmBtn
+    local breakPreviewModal
+    local function refreshBreakPreview()
+        local p = G.state.player
+        local _, slotIdx, usedQ = bestStoredBreakPill(p.realm)
+        local pv = Cultivation.PreviewBreak(G.state, slotIdx and usedQ or nil)
+        bpTargetLbl:SetText(string.format("目标：%s · 成功率 %d%%", pv.targetText, pv.ratePct))
+        bpTargetLbl:SetFontColor(pv.ratePct >= 85 and C.good or C.cinnabar)
+        bpGainLbl:SetText("成功：" .. pv.gainText)
+        bpLossLbl:SetText("失败：" .. pv.lossText)
+        bpTipLbl:SetText("提示：" .. pv.boostTip)
+        if (p.breakBoost or 0) > 0 then
+            bpBoostBtn:SetText("已护法")
+            bpBoostBtn:SetDisabled(true)
+        elseif pv.ratePct >= 100 then
+            bpBoostBtn:SetText("道友护法")
+            bpBoostBtn:SetDisabled(true)
+        elseif AdService.Remaining(G.state, "break_boost") > 0 then
+            bpBoostBtn:SetText("道友护法")
+            bpBoostBtn:SetDisabled(false)
+        else
+            bpBoostBtn:SetText("护法已尽")
+            bpBoostBtn:SetDisabled(true)
+        end
+        bpConfirmBtn:SetDisabled(not pv.hasPill)
+    end
+
+    bpTargetLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.cinnabar, width = "100%", textAlign = "center" }
+    bpGainLbl   = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.good, width = "100%", textAlign = "center" }
+    bpLossLbl   = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.bad, width = "100%", textAlign = "center" }
+    bpTipLbl    = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, width = "100%", textAlign = "center" }
+    bpBoostBtn  = Components.GameButton {
+        text = "道友护法", variant = "secondary", width = 102, height = 42, fontSize = 13,
+        onClick = function()
+            local p = G.state.player
+            if (p.breakBoost or 0) > 0 then return end
+            if AdService.Remaining(G.state, "break_boost") <= 0 then G.Toast("今日护法已尽", "info"); return end
+            bpBoostBtn:SetDisabled(true)
+            bpBoostBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "break_boost", {
+                onRestore = function() refreshBreakPreview(); CultivationScreen.Refresh() end,
+                onReward = function()
+                    p.breakBoost = 15
+                    Audio.PlaySFX("success")
+                    G.Toast("道友护法：破境+15%", "gold")
+                    G.Bump(); refreshBreakPreview(); CultivationScreen.Refresh()
+                end,
+                onFail = function() G.Toast("广告暂未就绪", "info") end,
+            })
+        end,
+    }
+    bpConfirmBtn = Components.GameButton {
+        text = "确认冲击", variant = "primary", grow = true, height = 42, fontSize = 14,
         onClick = function()
             local p = G.state.player
             local r = Defs.REALMS[p.realm]
@@ -427,6 +478,7 @@ function CultivationScreen.Build(onBack)
                 end
                 usedQ = G.TakePillFromStorage(pid, slotIdx)
             end
+            breakPreviewModal:SetVisible(false)
             local res = Cultivation.AttemptBreak(G.state, usedQ)
             Audio.PlaySFX(res.ok and "breakthrough" or "fail")
             G.Toast(res.msg, res.ok and "gold" or "bad")
@@ -442,6 +494,48 @@ function CultivationScreen.Build(onBack)
                 bfSaveBtn:SetDisabled(false)
                 breakFailModal:SetVisible(true)
             end
+        end,
+    }
+    breakPreviewModal = Components.ModalShell {
+        title = "冲击破境",
+        height = 282,
+        maxWidth = 348,
+        zIndex = 80,
+        onClose = function() breakPreviewModal:SetVisible(false) end,
+        children = {
+            bpTargetLbl,
+            UI.Column {
+                width = "100%", height = 78, justifyContent = "center", gap = 6,
+                children = { bpGainLbl, bpLossLbl, bpTipLbl },
+            },
+            UI.Row {
+                width = "100%", gap = 6,
+                children = {
+                    Components.GameButton {
+                        text = "暂缓", variant = "secondary", width = 58, height = 42, fontSize = 14,
+                        onClick = function() breakPreviewModal:SetVisible(false) end,
+                    },
+                    bpBoostBtn,
+                    bpConfirmBtn,
+                },
+            },
+        },
+    }
+    breakPreviewModal:SetVisible(false)
+
+    local breakBtn = Components.GameButton {
+        text = "冲击突破", variant = "primary", grow = true, height = 44, fontSize = 17,
+        onClick = function()
+            local p = G.state.player
+            local req = Cultivation.ReqCult(p.realm, p.stage)
+            if (p.cult or 0) < req then
+                G.Toast("修为尚浅", "bad")
+                return
+            end
+            local r = Defs.REALMS[p.realm]
+            if not r then G.Toast("已臻仙途", "info"); return end
+            refreshBreakPreview()
+            breakPreviewModal:SetVisible(true)
         end,
     }
     local rebirthM1, rebirthM2
@@ -604,7 +698,7 @@ function CultivationScreen.Build(onBack)
     root = UI.Column {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
         backgroundColor = C.paper, paddingHorizontal = 12, paddingTop = 8, paddingBottom = 12, gap = 6,
-        children = { bgWidget, topBar, tabRow, mainView, talentView, furnaceView, storyView, rebirthM1, rebirthM2, breakFailModal },
+        children = { bgWidget, topBar, tabRow, mainView, talentView, furnaceView, storyView, rebirthM1, rebirthM2, breakPreviewModal, breakFailModal },
     }
     root._rebirthBtn = rebirthBtn
     root:SetVisible(false)

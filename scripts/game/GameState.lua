@@ -41,6 +41,7 @@ local G = {
     lastResult = nil,
     pendingResult = nil,
     lastCollect = nil,
+    pendingOffline = nil,
     brewCount = 0,       -- 本局炼制次数（用于新手前3炉保底）
     tutorialStep = 1,
     guideOpen = false,
@@ -168,7 +169,10 @@ function G.ApplyLoadedData(data)
             Garden.AdvanceDays(G.state, gDays)
             Orders.AdvanceDays(G.state, gDays)
         end
-        Cultivation.Meditate(G.state, elapsed, true)
+        local cultGain = Cultivation.Meditate(G.state, elapsed, true)
+        if cultGain > 0 or gDays > 0 then
+            G.pendingOffline = { elapsed = elapsed, cultGain = cultGain, gardenDays = gDays }
+        end
     end
     if not G.state.market then Market.BuildStock(G.state) end
     if not G.state.orders or #G.state.orders == 0 then Orders.RefreshBoard(G.state) end

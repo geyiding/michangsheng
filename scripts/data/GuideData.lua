@@ -8,13 +8,50 @@ local GuideData = {}
 
 GuideData.LIST = {
     {
+        id = "prologue",
+        screen = "room",
+        nextId = "welcome",
+        steps = {
+            {
+                npc = "青崖",
+                portrait = "image/portrait/hero_resolve.png",
+                tag = "前尘问心 · 1/3",
+                lines = {
+                    "百岁光阴不过弹指一瞬，",
+                    "村中故人已逐一老去……",
+                },
+                sub = "凡人寿不过百，怎甘化作尘土？",
+            },
+            {
+                npc = "青崖",
+                portrait = "image/portrait/hero_focus.png",
+                tag = "师尊遗鼎 · 2/3",
+                lines = {
+                    "师尊临终留下这尊丹鼎，",
+                    "言道炼丹破境可逆天延寿。",
+                },
+                sub = "跨大境寿元倍增，丹道可通长生",
+            },
+            {
+                npc = "青崖",
+                portrait = "image/portrait/hero_calm.png",
+                tag = "踏入仙途 · 3/3",
+                lines = {
+                    "趁我年方十六寿元尚足，",
+                    "定要炼成神丹，觅得长生！",
+                },
+                sub = "自今日起，开炉炼丹踏长生路",
+            },
+        },
+    },
+    {
         id = "welcome",
         screen = "room",
         npc = "白眉师叔",
         portrait = "image/portrait/npc_yaonong.png",
         tag = "入门指点",
         intro = {
-            "刚接手小丹房别贪多，",
+            "好志气！初掌丹房别贪多，",
             "先炼第一炉聚气丹吧！",
         },
         qa = {
@@ -188,10 +225,10 @@ GuideData.LIST = {
                 },
             },
             {
-                q = "问：失败掉级？",
+                q = "问：失败咋办？",
                 a = {
-                    "不掉修为还攒底蕴，",
-                    "下次冲击成功率更高！",
+                    "会损本层部分修为与寿元，",
+                    "但攒底蕴且可护法保修！",
                 },
             },
         },
@@ -265,6 +302,7 @@ function GuideData.PickNext(state, screen)
     local dandu = (state.player and state.player.dandu) or 0
 
     if screen == "room" then
+        if not seen.prologue then return "prologue" end
         if not seen.welcome then return "welcome" end
         if brewOk >= 1 and not seen.first_pill then return "first_pill" end
         if dandu >= 40 and not seen.advanced_alchemy then return "advanced_alchemy" end

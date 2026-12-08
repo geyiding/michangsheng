@@ -20,6 +20,7 @@ local floor = math.floor
 
 local ascendModal, ascStat1Lbl, ascStat2Lbl
 local lifespanModal, lifeInfoLbl, lifePillBtn, lifeAdBtn
+local offlineModal, offInfoLbl, offSubLbl, offDoubleBtn
 local onRebirthCb = nil
 
 local function doRebirth()
@@ -174,7 +175,97 @@ function FateModals.Build(onRebirthDone)
     }
     lifespanModal:SetVisible(false)
 
-    return ascendModal, lifespanModal
+    -- 3. 离线收益结算与双倍领取弹窗
+    offInfoLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
+    offSubLbl  = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, width = "100%", textAlign = "center" }
+    offDoubleBtn = Components.GameButton {
+        text = "双倍领取", variant = "primary", grow = true, height = 44, fontSize = 15,
+        onClick = function()
+            local info = G.pendingOffline
+            if not info or (info.cultGain or 0) <= 0 then
+                G.pendingOffline = nil
+                offlineModal:SetVisible(false)
+                return
+            end
+            if AdService.Remaining(G.state, "offline_double") <= 0 then
+                G.Toast("今日翻倍已尽", "info"); return
+            end
+            offDoubleBtn:SetDisabled(true)
+            offDoubleBtn:SetText("加载中")
+            AdService.ShowRewarded(G.state, "offline_double", {
+                onRestore = function() FateModals.RefreshOffline() end,
+                onReward = function()
+                    local bonus = info.cultGain or 0
+                    G.state.player.cult = G.state.player.cult + bonus
+                    G.pendingOffline = nil
+                    Save.SaveLocal(G.state)
+                    offlineModal:SetVisible(false)
+                    Audio.PlaySFX("success")
+                    G.Toast("双倍修为 +" .. Theme.FormatNum(bonus), "gold")
+                    G.Bump()
+                end,
+                onFail = function() G.Toast("广告暂未就绪", "info") end,
+            })
+        end,
+    }
+    offlineModal = Components.ModalShell {
+        title = "闭关归来",
+        height = 336,
+        maxWidth = 344,
+        zIndex = 86,
+        blockOutside = true,
+        hideClose = true,
+        children = {
+            UI.Row {
+                width = "100%", justifyContent = "center",
+                children = { Components.HeroStage { width = 104, height = 104, imgPath = "image/portrait/hero_meditate.png", glowColor = C.gold } },
+            },
+            UI.Column {
+                width = "100%", height = 48, justifyContent = "center", gap = 4,
+                children = { offInfoLbl, offSubLbl },
+            },
+            UI.Row {
+                width = "100%", gap = 10,
+                children = {
+                    Components.GameButton {
+                        text = "直接收下", variant = "secondary", grow = true, height = 44, fontSize = 15,
+                        onClick = function()
+                            Audio.PlaySFX("click")
+                            G.pendingOffline = nil
+                            offlineModal:SetVisible(false)
+                            G.Bump()
+                        end,
+                    },
+                    offDoubleBtn,
+                },
+            },
+        },
+    }
+    offlineModal:SetVisible(false)
+
+    return ascendModal, lifespanModal, offlineModal
+end
+
+function FateModals.RefreshOffline()
+    if not offlineModal or not G.state then return end
+    local info = G.pendingOffline or { elapsed = 3600, cultGain = 0, gardenDays = 0 }
+    local durTxt = Cultivation.FormatOfflineDuration(info.elapsed or 0)
+    offInfoLbl:SetText(string.format("离别%s，静坐得修为 +%s", durTxt, Theme.FormatNum(info.cultGain or 0)))
+    local gd = info.gardenDays or 0
+    offSubLbl:SetText(gd > 0 and string.format("药圃生长%d天 · 看广告修为翻倍", gd) or "看广告可令本次离线修为翻倍")
+    local canDbl = (info.cultGain or 0) > 0 and AdService.Remaining(G.state, "offline_double") > 0
+    offDoubleBtn:SetText("双倍领取")
+    offDoubleBtn:SetDisabled(not canDbl)
+end
+
+function FateModals.ShowOffline()
+    if not offlineModal or not G.pendingOffline then return end
+    FateModals.RefreshOffline()
+    offlineModal:SetVisible(true)
+end
+
+function FateModals.IsOfflineVisible()
+    return offlineModal ~= nil and offlineModal:IsVisible() == true
 end
 
 function FateModals.ShowAscend()
@@ -192,6 +283,7 @@ end
 function FateModals.HideAll()
     if ascendModal then ascendModal:SetVisible(false) end
     if lifespanModal then lifespanModal:SetVisible(false) end
+    if offlineModal then offlineModal:SetVisible(false) end
 end
 
 function FateModals.IsAscendVisible()

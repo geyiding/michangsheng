@@ -215,6 +215,9 @@ G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试
     Hud.SwitchScreen("room")
 
     G.ResetGuides()
+    local shownP = GuideDialog.Show("prologue")
+    check(shownP and G.guideOpen and GuideDialog.IsVisible(), "开局序章剧情对话应正常弹出")
+    layout(390, 844); Stubs.RenderAll("序章对话 390x844")
     local shown = GuideDialog.Show("welcome")
     check(shown and G.guideOpen and GuideDialog.IsVisible(), "GuideDialog 应正常弹出 welcome 对话")
     local qClicked = 0
@@ -252,6 +255,13 @@ G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试
     layout(390, 844); Stubs.RenderAll("大限弹窗 390x844")
     layout(360, 667); Stubs.RenderAll("大限弹窗 360x667")
     FateModals.HideAll()
+    G.pendingOffline = { elapsed = 7200, cultGain = 192, gardenDays = 4 }
+    FateModals.ShowOffline()
+    check(FateModals.IsOfflineVisible(), "离线双倍收益弹窗应正常打开")
+    layout(390, 844); Stubs.RenderAll("离线弹窗 390x844")
+    layout(360, 667); Stubs.RenderAll("离线弹窗 360x667")
+    FateModals.HideAll()
+    G.pendingOffline = nil
     G.state.player.age = 16
     G.state.ascended = false
 end

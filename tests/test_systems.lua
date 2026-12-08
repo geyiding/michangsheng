@@ -203,18 +203,26 @@ do
     check(cntL == 3 and bestL and bestL.pillId == "xuming" and bestL.years == 5, "延寿丹检索应选续命年数最高者")
     check(AdService.Remaining(s, "lifespan") == 2, "每日天机续寿广告限额应为2")
 
-    -- 道友护法加成 + 大境界破境失败扣寿与固本挽修挽回
+    -- 离线打坐上限封顶（不得暴涨跨层）
+    local offS = G.NewState()
+    local offGain = Cultivation.Meditate(offS, 8 * 3600, true)
+    check(offGain > 0 and offGain <= math.floor(Cultivation.ReqCult(1, 1) * 1.2) + 1, "离线打坐单次应封顶在当前层需求×1.2内")
+
+    -- 道友护法加成 + 突破预览 + 大境界破境失败按本层需求扣修为并攒底蕴
     s.player.realm = 2
     s.player.stage = 4
-    s.player.cult = Cultivation.ReqCult(2, 4)
+    s.player.cult = Cultivation.ReqCult(2, 4) * 2
     s.player.lifespan = 200
+    s.player.breakPity = 0
+    local pv = Cultivation.PreviewBreak(s, 60)
+    check(pv and pv.ratePct == 60 and pv.lostLife == 20 and pv.lostCult == math.floor(Cultivation.ReqCult(2, 4) * 0.30), "突破预览应给出准确概率与本层30%扣修为")
     s.player.breakBoost = 15
     local rWithBoost = Cultivation.BreakRate(s, 60)
     s.player.breakBoost = 0
     local rNoBoost = Cultivation.BreakRate(s, 60)
     check(math.abs((rWithBoost - rNoBoost) - 0.15) < 1e-6, "道友护法应提升15%破境率")
     local brFail = Cultivation.AttemptBreak(s, 60, function() return 0.99 end)
-    check(brFail and not brFail.ok and brFail.lostCult > 0 and brFail.lostLife == 20, "筑基破金丹失败应损三成修为与20年寿元")
+    check(brFail and not brFail.ok and brFail.lostCult == pv.lostCult and brFail.lostLife == 20 and s.player.breakPity == 10, "破境失败应只扣本层30%修为并攒10%底蕴")
     local lifeAfterFail = s.player.lifespan
     local cultAfterFail = s.player.cult
     Cultivation.RestoreBreakLoss(s, brFail.lostCult, brFail.lostLife)
@@ -445,11 +453,13 @@ do
     check(avgBrews <= 60, "练气到筑基应在 1.5 小时(60炉)内可达")
 end
 
--- 8) 渐进式情景新手引导调度（先基础，后进阶 + 免打扰/重开）
+-- 8) 渐进式情景新手引导调度（序章问心 → 基础操作 → 进阶 + 免打扰/重开）
 do
     local GuideData = require("data/GuideData")
     local s = G.NewState()
-    check(GuideData.PickNext(s, "room") == "welcome", "初入丹房应触发 welcome")
+    check(GuideData.PickNext(s, "room") == "prologue", "初入丹房应先触发开局序章剧情")
+    s.flags.guidesSeen.prologue = true
+    check(GuideData.PickNext(s, "room") == "welcome", "序章读完后应接着触发师叔 welcome")
     s.flags.guidesSeen.welcome = true
     check(GuideData.PickNext(s, "room") == nil, "已读 welcome 且未出丹时不重复弹")
     check(GuideData.PickNext(s, "compose") == "compose_basic", "首进配伍触发基础配伍引导")

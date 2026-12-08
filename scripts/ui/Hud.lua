@@ -371,7 +371,7 @@ function Hud.Build(scene)
         Hud.CheckGuides()
     end)
     local mGuide   = GuideDialog.Build()
-    local mAscend, mLifespan = FateModals.Build(function() Hud.SwitchScreen("room") end)
+    local mAscend, mLifespan, mOffline = FateModals.Build(function() Hud.SwitchScreen("room") end)
 
     -- RoomView 热点事件绑定
     scene.props.onHotspot = function(id)
@@ -402,7 +402,7 @@ function Hud.Build(scene)
             mainShell,
             sFire, sResult,
             mCodex, mStorage, mOrders, mDecor,
-            mSet, mReset1, mReset2, mNotes, mTitle, mAscend, mLifespan, mGuide,
+            mSet, mReset1, mReset2, mNotes, mTitle, mAscend, mLifespan, mOffline, mGuide,
             refs.toastBox,
         },
         onPointerDown = function() Audio.Unlock() end,
@@ -463,14 +463,19 @@ function Hud.Refresh()
         end
     end
 
-    -- 寿元耗尽检测（避开炼丹结算、开屏防覆盖弹窗及指引弹窗，避免打断当前关键帧）
-    if Calendar.IsLifespanExhausted(G.state)
-        and G.screen ~= "fire" and G.screen ~= "tribulation" and G.screen ~= "result"
-        and not TitleOverlay.IsVisible()
-        and not GuideDialog.IsVisible()
-        and not FateModals.IsLifespanVisible()
-        and not FateModals.IsAscendVisible() then
-        FateModals.ShowLifespan()
+    -- 寿元耗尽与离线收益弹窗检测（避开炼丹结算、开屏弹窗及新手引导）
+    if not TitleOverlay.IsVisible() and not GuideDialog.IsVisible()
+        and G.screen ~= "fire" and G.screen ~= "tribulation" and G.screen ~= "result" then
+        if Calendar.IsLifespanExhausted(G.state)
+            and not FateModals.IsLifespanVisible()
+            and not FateModals.IsAscendVisible() then
+            FateModals.ShowLifespan()
+        elseif G.pendingOffline
+            and not FateModals.IsLifespanVisible()
+            and not FateModals.IsAscendVisible()
+            and not FateModals.IsOfflineVisible() then
+            FateModals.ShowOffline()
+        end
     end
 end
 

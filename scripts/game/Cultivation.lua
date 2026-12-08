@@ -164,7 +164,14 @@ function Cultivation.MeditatePerMin(state)
     return 10 * (6 ^ (realm - 1))
 end
 
---- 打坐结算（seconds 在线每秒；offline 为 true 时最多 8 小时、50% 效率）
+--- 格式化离线时长短文案
+function Cultivation.FormatOfflineDuration(seconds)
+    local mins = max(1, floor((seconds or 0) / 60))
+    if mins < 60 then return mins .. "分钟" end
+    return floor(mins / 60) .. "小时"
+end
+
+--- 打坐结算（seconds 在线每秒；offline 为 true 时最多 8 小时 50% 效率，且单次离线封顶当前层需求×1.2）
 function Cultivation.Meditate(state, seconds, offline)
     if offline then
         seconds = min(8 * 3600, max(0, seconds or 0)) * 0.5
@@ -174,6 +181,15 @@ function Cultivation.Meditate(state, seconds, offline)
     if raw <= 0 then return 0 end
     local p = state.player
     local gain = raw * Cultivation.DanduPenalty(state) * Cultivation.RebirthMult(state)
+    if offline then
+        local cap = max(60, floor(Cultivation.ReqCult(p.realm, p.stage) * 1.2))
+        local wholeGain = min(cap, floor(gain + 0.5))
+        if wholeGain > 0 then
+            p.cult = p.cult + wholeGain
+            return wholeGain
+        end
+        return 0
+    end
     p.meditateAcc = (p.meditateAcc or 0) + gain
     local whole = floor(p.meditateAcc)
     if whole >= 1 then
@@ -213,9 +229,11 @@ function Cultivation.BreakRate(state, pillQuality)
     local p = state.player
     local r = Defs.REALMS[p.realm]
     if not r then return 0 end
+    local pity = (p.breakPity or 0) / 100
+    local boost = (p.breakBoost or 0) / 100
     -- 小境界（同大境界内层数提升）
     if p.stage < r.stages then
-        -- 练气 3/6 层小瓶颈，3 层首次新手必成
+        -- 练气 3 层首次新手必成
         if p.realm == 1 and p.stage == 3 and not (state.flags and state.flags.firstBreakDone) then
             return 1.0
         end
@@ -223,17 +241,70 @@ function Cultivation.BreakRate(state, pillQuality)
         if p.realm == 1 and (p.stage == 3 or p.stage == 6) then
             base = 0.65 + (p.bottleneckBonus or 0) / 100
         end
-        return min(1.0, base + p.attr.genji * 0.02 + p.attr.xinjing * 0.03)
+        return min(1.0, base + p.attr.genji * 0.02 + p.attr.xinjing * 0.03 + pity + boost)
     end
     -- 大境界突破
     local base = Cultivation.BASE_RATE[p.realm] or 0.30
-    local bonus = p.attr.genji * 0.03 + p.attr.xinjing * 0.05 + ((p.breakBoost or 0) / 100)
+    local bonus = p.attr.genji * 0.03 + p.attr.xinjing * 0.05 + pity + boost
     if pillQuality then
         if pillQuality >= 95 then return 1.0 end
         if pillQuality >= 80 then bonus = bonus + 0.20
         elseif pillQuality >= 60 then bonus = bonus + 0.10 end
     end
     return min(1.0, base + bonus)
+end
+
+--- 突破前信息预览（成功率、成功收益、失败惩罚、提示）
+function Cultivation.PreviewBreak(state, pillQuality)
+    local p = state.player
+    local r = Defs.REALMS[p.realm]
+    local req = Cultivation.ReqCult(p.realm, p.stage)
+    local major = r and (p.stage >= r.stages) or false
+    local needPillId = major and Cultivation.NeededBreakPill(p.realm) or nil
+    local needPill = needPillId and Pills.byId[needPillId] or nil
+    local hasPill = (not major) or (p.realm >= 6) or (pillQuality ~= nil)
+    local ratePct = floor(Cultivation.BreakRate(state, pillQuality) * 100 + 0.5)
+
+    local targetText = "飞升真仙"
+    local gainText = "渡劫飞升，证长生道"
+    if r then
+        if not major then
+            targetText = string.format("%s·%d层", r.name, p.stage + 1)
+            gainText = "气血上限+15"
+        elseif p.realm < 6 then
+            local nr = Defs.REALMS[p.realm + 1]
+            targetText = string.format("%s·1层", nr.name)
+            gainText = string.format("寿元→%d岁 气血+%d", nr.lifespan, (p.realm + 1) * 100)
+        end
+    end
+
+    local lostCult = min(p.cult or 0, max(1, floor(req * 0.30)))
+    local lostLife = major and (10 * (p.realm or 1)) or 5
+    local lossText = string.format("修为-%s · 寿元-%d年", tostring(lostCult), lostLife)
+
+    local boostTip
+    if major and not hasPill then
+        boostTip = "缺" .. (needPill and needPill.name or "突破丹") .. "，先炼制"
+    elseif ratePct >= 100 then
+        boostTip = "十拿九稳，可安心冲击"
+    else
+        boostTip = string.format("失败攒10%%底蕴(现+%d%%)", p.breakPity or 0)
+    end
+
+    return {
+        targetText = targetText,
+        ratePct = ratePct,
+        major = major,
+        req = req,
+        needPillId = needPillId,
+        needPillName = needPill and needPill.name or nil,
+        hasPill = hasPill,
+        gainText = gainText,
+        lossText = lossText,
+        boostTip = boostTip,
+        lostCult = lostCult,
+        lostLife = lostLife,
+    }
 end
 
 --- 执行突破：返回 { ok, major, ascended, lostCult, lostLife, msg }
@@ -261,9 +332,12 @@ function Cultivation.AttemptBreak(state, pillQuality, rng)
     if roll <= rate then
         p.cult = p.cult - req
         p.bottleneckBonus = 0
+        p.breakPity = 0
         if not major then
             p.stage = p.stage + 1
-            return { ok = true, major = false, msg = "破境成功：" .. Cultivation.RealmText(p) }
+            p.attr.qixueMax = p.attr.qixueMax + 15
+            p.attr.qixue = min(p.attr.qixueMax, p.attr.qixue + 15)
+            return { ok = true, major = false, msg = "破境成功：" .. Cultivation.RealmText(p) .. " 气血+15" }
         else
             if p.realm == 6 then
                 state.ascended = true
@@ -279,11 +353,11 @@ function Cultivation.AttemptBreak(state, pillQuality, rng)
             return { ok = true, major = true, msg = "大境突破：" .. Cultivation.RealmText(p) }
         end
     else
-        local newCult = floor(p.cult * 0.70)
-        local lostCult = max(0, p.cult - newCult)
+        local lostCult = min(p.cult, max(1, floor(req * 0.30)))
         local lostLife = major and (10 * (p.realm or 1)) or 5
-        p.cult = newCult
+        p.cult = max(0, p.cult - lostCult)
         p.lifespan = max(floor(p.age) + 1, p.lifespan - lostLife)
+        p.breakPity = min(30, (p.breakPity or 0) + 10)
         return {
             ok = false, major = major, lostCult = lostCult, lostLife = lostLife,
             msg = string.format("突破失利，损修为%d 寿-%d年", lostCult, lostLife),

@@ -23,6 +23,7 @@ AdService.DAILY_LIMITS = {
     break_boost   = 2, -- 道友护法破境+15%
     break_save    = 2, -- 固本挽修保修为寿元
     retry_fire    = 3, -- 逆转炉火重控火
+    offline_double = 3, -- 离线修为翻倍
 }
 
 -- 可由平台适配层注入；无 SDK 时返回未配置，测试可替换

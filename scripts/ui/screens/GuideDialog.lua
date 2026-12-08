@@ -15,8 +15,34 @@ local G = require("game/GameState")
 local GuideDialog = {}
 local C = Theme.C
 
-local root, portraitStage, npcNameLbl, tagLbl, speechLbl, qBtn1, qBtn2, muteBtn, okBtn
+local root, portraitStage, npcNameLbl, tagLbl, speechLbl, qBtn1, qBtn2, qaCol, storyWrap, storySubLbl, muteBtn, okBtn
 local curGuide = nil
+local curStepIdx = 1
+
+local function renderStep()
+    if not curGuide or not curGuide.steps then return end
+    local st = curGuide.steps[curStepIdx]
+    if not st then return end
+    portraitStage.imgPath = st.portrait
+    npcNameLbl:SetText(st.npc)
+    tagLbl:SetText(st.tag)
+    speechLbl:SetText(table.concat(st.lines, "\n"))
+    storySubLbl:SetText(st.sub or "")
+    qaCol:SetVisible(false)
+    storyWrap:SetVisible(true)
+    muteBtn:SetText("跳过剧情")
+    okBtn:SetText(curStepIdx < #curGuide.steps and "继续" or "启程修仙")
+end
+
+local function finishStory(skipToNext)
+    local nextId = curGuide and curGuide.nextId
+    if curGuide then G.MarkGuideSeen(curGuide.id) end
+    if skipToNext and nextId and GuideData.BY_ID[nextId] then
+        GuideDialog.Show(nextId)
+    else
+        GuideDialog.Hide()
+    end
+end
 
 local function askQuestion(idx)
     if not curGuide or not curGuide.qa then return end
@@ -58,15 +84,31 @@ function GuideDialog.Build()
         text = "问：...", variant = "secondary", width = "100%", height = 38, fontSize = 14,
         onClick = function() askQuestion(2) end,
     }
-    local qaCol = UI.Column {
+    qaCol = UI.Column {
         width = "100%", height = 82, flexShrink = 0, gap = 6,
         children = { qBtn1, qBtn2 },
     }
+    storySubLbl = UI.Label {
+        text = "", fontSize = 14, fontWeight = "normal", fontColor = C.wood,
+        whiteSpace = "normal", textAlign = "center", width = "100%",
+    }
+    storyWrap = UI.Column {
+        width = "100%", height = 82, flexShrink = 0, justifyContent = "center", alignItems = "center", gap = 8,
+        children = {
+            storySubLbl,
+            UI.Label { text = "点击下方继续阅读", fontSize = 12, fontWeight = "normal", fontColor = C.inkFaint },
+        },
+    }
+    storyWrap:SetVisible(false)
 
     muteBtn = Components.GameButton {
         text = "暂不提示", variant = "secondary", width = 104, height = 40, fontSize = 14,
         onClick = function()
             Audio.PlaySFX("click")
+            if curGuide and curGuide.steps then
+                finishStory(true)
+                return
+            end
             G.MuteGuides(true)
             GuideDialog.Hide()
             G.Toast("可在设置重开指引", "info")
@@ -76,6 +118,15 @@ function GuideDialog.Build()
         text = "我明白了", variant = "primary", grow = true, height = 40, fontSize = 16,
         onClick = function()
             Audio.PlaySFX("click")
+            if curGuide and curGuide.steps then
+                if curStepIdx < #curGuide.steps then
+                    curStepIdx = curStepIdx + 1
+                    renderStep()
+                else
+                    finishStory(true)
+                end
+                return
+            end
             if curGuide then G.MarkGuideSeen(curGuide.id) end
             GuideDialog.Hide()
         end,
@@ -93,6 +144,7 @@ function GuideDialog.Build()
             headerRow,
             speechWrap,
             qaCol,
+            storyWrap,
             actRow,
         },
     }
@@ -120,12 +172,21 @@ function GuideDialog.Show(guideId)
     local g = GuideData.BY_ID[guideId]
     if not g then return false end
     curGuide = g
-    portraitStage.imgPath = g.portrait
-    npcNameLbl:SetText(g.npc)
-    tagLbl:SetText(g.tag)
-    speechLbl:SetText(table.concat(g.intro, "\n"))
-    qBtn1:SetText(g.qa[1].q); qBtn1:SetVariant("secondary")
-    qBtn2:SetText(g.qa[2].q); qBtn2:SetVariant("secondary")
+    curStepIdx = 1
+    if g.steps then
+        renderStep()
+    else
+        storyWrap:SetVisible(false)
+        qaCol:SetVisible(true)
+        portraitStage.imgPath = g.portrait
+        npcNameLbl:SetText(g.npc)
+        tagLbl:SetText(g.tag)
+        speechLbl:SetText(table.concat(g.intro, "\n"))
+        qBtn1:SetText(g.qa[1].q); qBtn1:SetVariant("secondary")
+        qBtn2:SetText(g.qa[2].q); qBtn2:SetVariant("secondary")
+        muteBtn:SetText("暂不提示")
+        okBtn:SetText("我明白了")
+    end
     G.guideOpen = true
     root:SetVisible(true)
     return true
