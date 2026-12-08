@@ -107,7 +107,7 @@ end
 
 function ComposeScreen.Build(onBack, onFireStarted)
     dingView = DingView {
-        width = "100%", height = 228, mode = "compose",
+        width = "100%", flexGrow = 1, minHeight = 152, maxHeight = 228, mode = "compose",
         onCellTap = function(cellIdx)
             -- 点击已有药材的格子且未选新药时可撤回
             local cur = G.compose.grid[cellIdx]

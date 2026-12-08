@@ -26,6 +26,8 @@ local FILES = {
     "scripts/ui/screens/CultivationScreen.lua", "scripts/ui/screens/GardenScreen.lua",
     "scripts/ui/screens/MarketScreen.lua", "scripts/ui/screens/TravelScreen.lua",
     "scripts/ui/screens/OrdersScreen.lua", "scripts/ui/screens/DecorScreen.lua",
+    "scripts/ui/screens/GuideDialog.lua",
+    "scripts/data/GuideData.lua",
     "scripts/render/RoomView.lua", "scripts/render/DingView.lua", "scripts/render/GardenView.lua",
     "scripts/game/GameState.lua", "scripts/game/Alchemy.lua", "scripts/game/Save.lua",
     "scripts/game/Cultivation.lua", "scripts/game/Fire.lua",

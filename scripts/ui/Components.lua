@@ -40,7 +40,7 @@ function Components.GameButton(opts)
         minWidth = opts.minWidth,
         flexGrow = opts.grow and 1 or 0,
         flexBasis = opts.grow and 0 or "auto",
-        paddingHorizontal = opts.padH or (opts.width and opts.width <= 84 and 6 or 12),
+        paddingHorizontal = opts.padH or (type(opts.width) == "number" and opts.width <= 84 and 6 or 12),
         alignItems = "center",
         justifyContent = "center",
         gap = 6,
@@ -230,7 +230,7 @@ function HeroStageWidget:Init(props)
     props.pointerEvents = "none"
     UI.Widget.Init(self, props)
     self.imgPath = props.imgPath
-    self.glowColor = props.glowColor or C.gold
+    if props.noGlow then self.glowColor = nil else self.glowColor = props.glowColor or C.gold end
     self.fallbackKind = props.fallbackKind or "avatar"
     self.locked = false
 end

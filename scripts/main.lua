@@ -56,6 +56,7 @@ function Start()
             TitleOverlay.HandleSyncResult(res)
         end)
     end
+    Hud.CheckGuides()
 
     Audio.PlayBGM("room")
 

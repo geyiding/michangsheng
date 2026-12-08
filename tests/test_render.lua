@@ -27,6 +27,7 @@ check(Stubs.root ~= nil, "没有 UI.SetRoot")
 check(Stubs.setRootCalls == 1, "SetRoot 调用了多次")
 
 local G = require("game/GameState")
+G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试新手对话引导
 local Hud = require("ui/Hud")
 local RoomView = require("render/RoomView")
 local CodexScreen = require("ui/screens/CodexScreen")
@@ -131,6 +132,7 @@ end
 do
     local Hud = require("ui/Hud")
     local G = require("game/GameState")
+G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试新手对话引导
     local Ads = require("game/AdService")
     -- 找到「福缘」按钮并点击
     local clickedFy = false
@@ -163,6 +165,77 @@ do
         local m = require("ui/screens/" .. scName)
         check(m ~= nil and type(m.Show) == "function", scName .. " 存在且导出 Show")
     end
+end
+
+-- 8) 常驻底栏 navBar + NPC 对话新手引导（问答定高不跳动 + 控火自动暂停）
+do
+    local Hud = require("ui/Hud")
+    local G = require("game/GameState")
+G.MuteGuides(true) -- 1~7 节跑全流程冒烟；第 8 节专门重置并测试新手对话引导
+    local GuideDialog = require("ui/screens/GuideDialog")
+
+    for _, sc in ipairs({ "garden", "market", "travel", "cultivate", "compose", "room" }) do
+        Hud.SwitchScreen(sc)
+        local navOk = false
+        for _, w in ipairs(Stubs.allWidgets) do
+            if w.props and w.props.children then
+                for _, ch in ipairs(w.props.children) do
+                    if ch.props and ch.props.text == "药圃" then navOk = true; break end
+                end
+            end
+        end
+        check(navOk, "切换到 " .. sc .. " 后底栏 navBar 保持挂载")
+    end
+
+    Hud.SwitchScreen("travel")
+    local TravelMod = require("game/Travel")
+    local TravelScreen = require("ui/screens/TravelScreen")
+    local okTr, sesTr = TravelMod.Start(G.state, "houshan", function() return 0.25 end)
+    check(okTr and sesTr ~= nil, "冒烟开启秘境盲盒")
+    G.travelSession = sesTr
+    TravelScreen.Refresh()
+    layout(390, 844)
+    Stubs.RenderAll("秘境盲盒 390x844")
+    layout(360, 667)
+    Stubs.RenderAll("秘境盲盒 360x667")
+    TravelMod.UseSense(G.state, sesTr, function() return 0.25 end)
+    for i = 1, 4 do
+        if not sesTr.finished then
+            TravelMod.RevealTile(G.state, sesTr, i, function() return 0.25 end)
+            if sesTr.pendingEvent then TravelMod.ResolveEvent(G.state, sesTr, "a", function() return 0.25 end) end
+        end
+    end
+    TravelScreen.Refresh()
+    Stubs.RenderAll("秘境盲盒翻格态")
+    TravelMod.Evacuate(G.state, sesTr)
+    TravelScreen.Refresh()
+    Stubs.RenderAll("秘境结算弹窗")
+    G.travelSession = nil
+    TravelScreen.Refresh()
+    Hud.SwitchScreen("room")
+
+    G.ResetGuides()
+    local shown = GuideDialog.Show("welcome")
+    check(shown and G.guideOpen and GuideDialog.IsVisible(), "GuideDialog 应正常弹出 welcome 对话")
+    local qClicked = 0
+    for _, w in ipairs(Stubs.allWidgets) do
+        if w.props and w.props.onClick and w._lbl and tostring(w._lbl.props.text):find("问：", 1, true) then
+            w.props.onClick(w)
+            qClicked = qClicked + 1
+        end
+    end
+    check(qClicked >= 2, "玩家应能点击两条小白反问按钮并原地切换 NPC 解答：" .. qClicked)
+
+    -- 验证引导期间控火计时暂停
+    G.ApplyRecipe("juqi")
+    G.StartManualBrew()
+    GuideDialog.Show("fire_basic")
+    local tBefore = G.fireSession.stageTime
+    G.Update(0.05)
+    check(G.fireSession.stageTime == tBefore, "新手引导弹窗打开期间控火计时应自动暂停")
+    GuideDialog.Hide()
+    G.fireSession = nil
+    G.screen = "room"
 end
 
 collectgarbage("collect")

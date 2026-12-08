@@ -116,7 +116,7 @@ function FireScreen.Build()
     tribBottom:SetVisible(false)
 
     root = UI.Column {
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%", zIndex = 55,
         backgroundColor = C.paper, paddingHorizontal = 14, paddingVertical = 10, gap = 8,
         children = { topBar, infoBar, dingView, fireBottom, tribBottom },
     }

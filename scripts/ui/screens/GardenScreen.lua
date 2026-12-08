@@ -142,10 +142,10 @@ function GardenScreen.Build(onBack)
     }
 
     local dock = UI.Column {
-        width = "100%", padding = 12, gap = 8,
+        width = "100%", paddingHorizontal = 16, paddingVertical = 12, gap = 8,
         children = {
             NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "panel" },
-            UI.Row { width = "100%", justifyContent = "space-between", alignItems = "center", children = { titleLbl, statusLbl } },
+            UI.Row { width = "100%", paddingHorizontal = 2, justifyContent = "space-between", alignItems = "center", children = { titleLbl, statusLbl } },
             UI.Row { width = "100%", gap = 8, children = { harvAllBtn, springBtn, mainBtn } },
         },
     }
@@ -194,7 +194,7 @@ function GardenScreen.Build(onBack)
 
     root = UI.Column {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = C.paper, paddingHorizontal = 12, paddingVertical = 8, gap = 8,
+        backgroundColor = C.paper, paddingHorizontal = 12, paddingTop = 8, paddingBottom = 10, gap = 8,
         children = { topBar, gView, dock },
     }
     root:AddChild(seedModal)
@@ -213,7 +213,7 @@ function GardenScreen.Refresh()
         mainBtn:SetText("开垦"); mainBtn:SetDisabled(G.state.stones < cost)
         springBtn:SetDisabled(true)
     elseif not plot.herbId then
-        statusLbl:SetText("沃土空闲，可种药草")
+        statusLbl:SetText("空地可播种")
         mainBtn:SetText("播种"); mainBtn:SetDisabled(false)
         springBtn:SetDisabled(true)
     elseif Garden.IsReady(plot) then

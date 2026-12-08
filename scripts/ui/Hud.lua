@@ -31,6 +31,7 @@ local MarketScreen      = require("ui/screens/MarketScreen")
 local TravelScreen      = require("ui/screens/TravelScreen")
 local OrdersScreen      = require("ui/screens/OrdersScreen")
 local DecorScreen       = require("ui/screens/DecorScreen")
+local GuideDialog       = require("ui/screens/GuideDialog")
 
 local Hud = {}
 local C = Theme.C
@@ -125,6 +126,12 @@ local function closeAllModals()
     DecorScreen.Hide()
     SettingsModal.Hide()
     UpdateNotesDialog.Hide()
+    GuideDialog.Hide()
+end
+
+function Hud.CheckGuides()
+    if TitleOverlay.IsVisible and TitleOverlay.IsVisible() then return false end
+    return GuideDialog.TryTrigger(G.screen)
 end
 
 function Hud.SwitchScreen(target)
@@ -166,6 +173,7 @@ function Hud.SwitchScreen(target)
     if refs.roomHud then refs.roomHud:SetVisible(G.screen == "room") end
     G.Bump()
     Hud.Refresh()
+    Hud.CheckGuides()
 end
 
 function Hud.Build(scene)
@@ -322,9 +330,10 @@ function Hud.Build(scene)
     local navChildren = {}
     for _, nt in ipairs(navTabs) do navChildren[#navChildren + 1] = nt.box end
     local navBar = UI.Row {
-        width = "100%", height = 62, backgroundColor = C.navBg, alignItems = "center",
+        width = "100%", height = 62, flexShrink = 0, backgroundColor = C.navBg, alignItems = "center",
         children = navChildren,
     }
+    refs.navBar = navBar
 
     local bottomCol = UI.Column {
         width = "100%", paddingHorizontal = 10, paddingBottom = 6, gap = 6,
@@ -332,12 +341,12 @@ function Hud.Build(scene)
     }
 
     local roomHud = UI.Column {
-        width = "100%", height = "100%", pointerEvents = "box-none",
-        children = { topBar, resBar, refs.stage, bottomCol, navBar },
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%", pointerEvents = "box-none",
+        children = { topBar, resBar, refs.stage, bottomCol },
     }
     refs.roomHud = roomHud
 
-    -- 挂载全部子页面与弹窗
+    -- 挂载全部子页面与弹窗（所有常规页面置于 contentHost 内，底部常驻 navBar 始终固定可见）
     local sCompose   = ComposeScreen.Build(function() Hud.SwitchScreen("room") end, function() Hud.SwitchScreen("fire") end)
     local sFire      = FireScreen.Build()
     local sResult    = ResultScreen.Build(function() Hud.SwitchScreen("room") end, function() Hud.SwitchScreen("compose") end)
@@ -351,11 +360,16 @@ function Hud.Build(scene)
     local mOrders  = OrdersScreen.Build(function() OrdersScreen.Hide() end)
     local mDecor   = DecorScreen.Build(function() DecorScreen.Hide() end)
     local mNotes   = UpdateNotesDialog.Build()
-    local mSet, mReset1, mReset2 = SettingsModal.Build(function() Hud.SwitchScreen("room") end)
+    local mSet, mReset1, mReset2 = SettingsModal.Build(
+        function() Hud.SwitchScreen("room") end,
+        function() Hud.CheckGuides() end
+    )
     local mTitle   = TitleOverlay.Build(function(res)
         if res and res.data then G.ApplyLoadedData(res.data) end
         Hud.Refresh()
+        Hud.CheckGuides()
     end)
+    local mGuide   = GuideDialog.Build()
 
     -- RoomView 热点事件绑定
     scene.props.onHotspot = function(id)
@@ -370,15 +384,23 @@ function Hud.Build(scene)
         end
     end
 
+    local contentHost = UI.Panel {
+        width = "100%", flexGrow = 1, overflow = "hidden", pointerEvents = "box-none",
+        children = { scene, roomHud, sCompose, sGarden, sMarket, sTravel, sCultivate },
+    }
+    local mainShell = UI.Column {
+        width = "100%", height = "100%", pointerEvents = "box-none",
+        children = { contentHost, navBar },
+    }
+
     local safe = UI.SafeAreaView {
         nativeMenuInset = false,
         width = "100%", height = "100%",
         children = {
-            scene,
-            roomHud,
-            sCompose, sFire, sResult, sGarden, sMarket, sTravel, sCultivate,
+            mainShell,
+            sFire, sResult,
             mCodex, mStorage, mOrders, mDecor,
-            mSet, mReset1, mReset2, mNotes, mTitle,
+            mSet, mReset1, mReset2, mNotes, mTitle, mGuide,
             refs.toastBox,
         },
         onPointerDown = function() Audio.Unlock() end,
@@ -414,31 +436,28 @@ function Hud.Refresh()
 
     refs.settingsBadge:SetVisible(G.HasUnreadNotes())
 
-    -- 一级导航红点（药圃成熟）
+    -- 一级导航红点（药圃成熟）与高亮（配伍页归属丹房）
     local readyG = Garden.ReadyCount(s)
+    local activeNav = (G.screen == "compose") and "room" or G.screen
     for _, nt in ipairs(refs.navTabs) do
-        nt.lbl:SetFontColor(G.screen == nt.id and C.gold or C.paper)
+        nt.lbl:SetFontColor(activeNav == nt.id and C.gold or C.paper)
         if nt.id == "garden" then
             nt.dot:SetVisible(readyG > 0)
         end
     end
 
-    -- 新手引导提示
-    local tut = StoryData.TUTORIAL[s.flags and s.flags.tutorial]
-    if tut and G.screen == "room" then
-        refs.tutBox:SetVisible(true)
-        setTextIf("tut", refs.tutLbl, tut)
-    else
-        refs.tutBox:SetVisible(false)
-    end
+    -- 新手引导小气泡已升级为 GuideDialog NPC 渐进对话弹窗，保留 tutBox 兼容禁用
+    if refs.tutBox then refs.tutBox:SetVisible(false) end
 
     if refs.roomHud then refs.roomHud:SetVisible(G.screen == "room") end
 
     -- 自动流转屏幕状态机（火候结束→丹劫→结算）
     if G.screen ~= lastScreen then
         lastScreen = G.screen
-        if G.screen == "fire" or G.screen == "tribulation" then ComposeScreen.Hide(); FireScreen.Show()
-        elseif G.screen == "result" then FireScreen.Hide(); ResultScreen.Show()
+        if G.screen == "fire" or G.screen == "tribulation" then
+            ComposeScreen.Hide(); FireScreen.Show(); Hud.CheckGuides()
+        elseif G.screen == "result" then
+            FireScreen.Hide(); ResultScreen.Show()
         end
     end
 end
@@ -450,6 +469,8 @@ function Hud.Tick(dt)
     end
     if G.screen == "fire" or G.screen == "tribulation" then
         FireScreen.Refresh()
+    elseif G.screen == "travel" and G.travelSession then
+        TravelScreen.Tick(dt)
     end
     if G.toast.seq ~= toastSeq then
         toastSeq = G.toast.seq

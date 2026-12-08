@@ -142,7 +142,7 @@ function MarketScreen.Build(onBack)
     }
 
     local dock = UI.Row {
-        width = "100%", padding = 10, alignItems = "center", justifyContent = "space-between", gap = 8,
+        width = "100%", paddingHorizontal = 16, paddingVertical = 12, alignItems = "center", justifyContent = "space-between", gap = 8,
         children = {
             NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "panel" },
             UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { detTitle, detSub } },
@@ -152,7 +152,7 @@ function MarketScreen.Build(onBack)
 
     root = UI.Column {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = C.paper, paddingHorizontal = 12, paddingVertical = 8, gap = 6,
+        backgroundColor = C.paper, paddingHorizontal = 12, paddingTop = 8, paddingBottom = 10, gap = 6,
         justifyContent = "space-between",
         children = {
             topBar, npcBanner,

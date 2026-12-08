@@ -69,6 +69,10 @@ function TitleOverlay.Hide()
     if root then root:SetVisible(false) end
 end
 
+function TitleOverlay.IsVisible()
+    return root and root.IsVisible and root:IsVisible() or false
+end
+
 function TitleOverlay.HandleSyncResult(res)
     if res.action == "need_confirm" then
         TitleOverlay.ShowConfirm()

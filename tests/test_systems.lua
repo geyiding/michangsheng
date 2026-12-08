@@ -217,11 +217,30 @@ do
     local auc = Market.SettleAuctions(s, function() return 0.5 end)
     check(auc > 0, "下节气拍卖结算进账")
 
-    -- 历练
+    -- 历练（4×3 迷雾盲盒 + 神识探查 + 深入下层 + 见好就收撤离 + 护命丹）
     local okT, ses = Travel.Start(s, "houshan", function() return 0.2 end)
-    check(okT and #ses.cards >= 3, "后山历练开启")
-    while not ses.finished do Travel.Choose(s, ses, "a", function() return 0.2 end) end
+    check(okT and #ses.tiles == 12 and ses.layer == 1 and ses.senseLeft >= 2, "后山秘境开启12格盲盒")
+    local okSense, peekCnt = Travel.UseSense(s, ses, function() return 0.1 end)
+    check(okSense and peekCnt >= 1, "神识探查透视气息")
+    for idx = 1, 12 do
+        if not ses.finished then
+            Travel.RevealTile(s, ses, idx, function() return 0.2 end)
+            if ses.pendingEvent then Travel.ResolveEvent(s, ses, "a", function() return 0.2 end) end
+        end
+    end
+    if not ses.finished and ses.portalFound then
+        local okDesc = Travel.Descend(s, ses, function() return 0.2 end)
+        check(okDesc and ses.layer == 2 and ses.mult == 1.5, "踏入第2层收益倍率1.5")
+        Travel.RevealTile(s, ses, 1, function() return 0.2 end)
+        if ses.pendingEvent then Travel.ResolveEvent(s, ses, "b", function() return 0.2 end) end
+    end
+    if not ses.finished then
+        Travel.Evacuate(s, ses)
+    end
     check(ses.finished, "历练顺利结算")
+    s.pills.huichun = { { 60, 0, 2 } }
+    local bestHeal, healCnt = Travel.FindBestHealPill(s)
+    check(bestHeal and bestHeal.pillId == "huichun" and healCnt == 2, "可检索秘境随身回血丹")
 
     -- 委托
     s.pills.juqi = { { 70, 0, 5 } }
@@ -368,6 +387,29 @@ do
     local avgBrews = totalBrews / trials
     print(string.format("  蒙特卡洛练气→筑基平均需 %.1f 炉（约 %.1f 分钟）", avgBrews, avgBrews * 1.5))
     check(avgBrews <= 60, "练气到筑基应在 1.5 小时(60炉)内可达")
+end
+
+-- 8) 渐进式情景新手引导调度（先基础，后进阶 + 免打扰/重开）
+do
+    local GuideData = require("data/GuideData")
+    local s = G.NewState()
+    check(GuideData.PickNext(s, "room") == "welcome", "初入丹房应触发 welcome")
+    s.flags.guidesSeen.welcome = true
+    check(GuideData.PickNext(s, "room") == nil, "已读 welcome 且未出丹时不重复弹")
+    check(GuideData.PickNext(s, "compose") == "compose_basic", "首进配伍触发基础配伍引导")
+    check(GuideData.PickNext(s, "fire") == "fire_basic", "首进控火触发控火引导")
+    check(GuideData.PickNext(s, "garden") == "garden_intro", "首进药圃触发药圃引导")
+    check(GuideData.PickNext(s, "market") == "market_intro", "首进坊市触发王掌柜引导")
+    check(GuideData.PickNext(s, "cultivate") == "cultivate_intro", "首进修行触发修行引导")
+    check(GuideData.PickNext(s, "travel") == "travel_intro", "首进历练触发历练引导")
+    s.flags.guidesSeen.compose_basic = true
+    s.stats.brewSuccess = 1
+    check(GuideData.PickNext(s, "room") == "first_pill", "首颗出丹后回丹房触发 first_pill")
+    s.stats.brewSuccess = 3
+    check(GuideData.PickNext(s, "compose") == "advanced_alchemy", "炼丹 3 炉后再进配伍触发进阶寒热/丹毒引导")
+    s.flags.guidesSeen = {}
+    s.flags.guideMuted = true
+    check(GuideData.PickNext(s, "room") == nil, "暂不提示开启后不应弹窗")
 end
 
 print(string.format("test_systems: %d 通过, %d 失败", passed, failed))

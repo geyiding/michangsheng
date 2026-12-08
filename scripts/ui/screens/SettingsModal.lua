@@ -14,10 +14,11 @@ local C = Theme.C
 
 local root, resetStep1, resetStep2
 local bgmBtn, sfxBtn, localLbl, cloudLbl, saveBtn, codeField, codeMsgLbl, notesBadge
-local onResetDoneCb
+local onResetDoneCb, onResetGuidesCb
 
-function SettingsModal.Build(onResetDone)
+function SettingsModal.Build(onResetDone, onResetGuides)
     onResetDoneCb = onResetDone
+    onResetGuidesCb = onResetGuides
 
     bgmBtn = Components.GameButton {
         text = "开", width = 76, height = 36,
@@ -102,7 +103,7 @@ function SettingsModal.Build(onResetDone)
 
     notesBadge = Components.UpdateBadge()
     local notesBtn = Components.GameButton {
-        text = "更新公告", variant = "secondary", grow = true, height = 40,
+        text = "更新公告", variant = "secondary", grow = true, height = 40, fontSize = 14,
         badge = notesBadge,
         onClick = function()
             G.MarkNotesRead()
@@ -110,15 +111,24 @@ function SettingsModal.Build(onResetDone)
             UpdateNotesDialog.Show()
         end,
     }
+    local replayGuideBtn = Components.GameButton {
+        text = "重开指引", variant = "secondary", grow = true, height = 40, fontSize = 14,
+        onClick = function()
+            G.ResetGuides()
+            SettingsModal.Hide()
+            G.Toast("新手指引已重开", "good")
+            if onResetGuidesCb then onResetGuidesCb() end
+        end,
+    }
     local resetBtn = Components.GameButton {
-        text = "重置游戏", variant = "danger", grow = true, height = 40,
+        text = "重置游戏", variant = "danger", grow = true, height = 40, fontSize = 14,
         onClick = function()
             resetStep1:SetVisible(true)
         end,
     }
     local bottomRow = UI.Row {
-        width = "100%", gap = 10, overflow = "visible",
-        children = { notesBtn, resetBtn },
+        width = "100%", gap = 6, overflow = "visible",
+        children = { notesBtn, replayGuideBtn, resetBtn },
     }
 
     root = Components.ModalShell {

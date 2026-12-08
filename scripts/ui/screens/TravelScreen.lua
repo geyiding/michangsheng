@@ -1,5 +1,7 @@
 -- ============================================================================
--- TravelScreen：八荒历练地图（bg_travel.png + 8 节点 + 二选一事件弹窗）
+-- TravelScreen：八荒历练（8 节点舆图 + 4×3 迷雾盲盒秘境 + 奇遇秘匣 + 结算）
+--   · 复用 Hud 常驻底栏 navBar，历练内部绝不另起第二套导航栏
+--   · 功能按键布局于顶栏角落（服丹）与底边栏（神识/满载撤离/深入下层）
 -- ============================================================================
 
 local UI = require("urhox-libs/UI")
@@ -17,12 +19,40 @@ local G = require("game/GameState")
 local TravelScreen = {}
 local C = Theme.C
 local col = Theme.nvg
-local min, max = math.min, math.max
+local min, max, floor, sin, pi = math.min, math.max, math.floor, math.sin, math.pi
 
-local root, mapWidget, locNameLbl, locDescLbl, startBtn
-local evModal, evStage, evTitleLbl, evDescLbl, evHpLbl, evChoiceA, evChoiceB, evDoneBtn
+local COL_DARK_TRACK = { 56, 36, 26, 225 }
+local COL_SLAB_BG    = { 244, 234, 212, 238 }
+local COL_BEAST_BG   = { 246, 224, 216, 238 }
+local COL_GOLD_BG    = { 252, 242, 210, 242 }
+local COL_PORTAL_BG  = { 220, 238, 236, 242 }
+local COL_TILE_LINE  = { 142, 98, 56, 210 }
+local COL_AURA_GOLD  = { 236, 184, 64, 255 }
+local COL_AURA_JADE  = { 68, 174, 118, 255 }
+local COL_AURA_RED   = { 212, 64, 52, 255 }
+
+local root, mapView, realmView
+local mapWidget, locNameLbl, locDescLbl, startBtn
+local realmLayerLbl, hpBarWidget, tickerLbl
+local bagHerbLbl, bagFragLbl, bagMatLbl, bagStoneLbl, healBtn
+local boardWidget, senseBtn, evacBtn, descendBtn
+local chestModal, chestStage, chestTitleLbl, chestDescLbl, chestBtnA, chestBtnB
+local settleModal, settleTitleLbl, settleSubLbl, settleSummaryLbl, settleExtraLbl, settleOkBtn
+
 local selectedLoc = 1
+local animClock = 0
+local floatNotes = {} -- { x, y, text, color, life, maxLife }
 
+local function pushFloat(x, y, text, color)
+    floatNotes[#floatNotes + 1] = {
+        x = x, y = y, text = text, color = color or C.ink,
+        life = 0.95, maxLife = 0.95,
+    }
+end
+
+-- ---------------------------------------------------------------------------
+-- 八荒舆图画布（保持 TravelMapCanvas 类名兼容渲染回归测试）
+-- ---------------------------------------------------------------------------
 local MapCanvas = UI.Widget:Extend("TravelMapCanvas")
 function MapCanvas:Init(props)
     props = props or {}
@@ -63,7 +93,6 @@ function MapCanvas:Render(nvg)
         nvgFillColor(nvg, col(C.paper)); nvgFill(nvg)
     end
 
-    -- 节点连线
     nvgBeginPath(nvg)
     for i, loc in ipairs(TravelData.LOCATIONS) do
         local px, py = dx + dw * loc.pos[1], dy + dh * loc.pos[2]
@@ -72,7 +101,6 @@ function MapCanvas:Render(nvg)
     end
     nvgStrokeColor(nvg, col(C.gold, 0.7)); nvgStrokeWidth(nvg, 2.5); nvgStroke(nvg)
 
-    -- 绘制 8 处地点徽标
     for i, loc in ipairs(TravelData.LOCATIONS) do
         local p = self.nodePos[i]
         local unlocked = Travel.IsUnlocked(G.state, loc.id)
@@ -94,35 +122,296 @@ function MapCanvas:Render(nvg)
     end
 end
 
-local function refreshEventModal()
-    local ses = G.travelSession
-    if not ses then return end
-    local p = G.state.player
-    evHpLbl:SetText(string.format("气血 %d/%d · 第%d/%d幕", p.attr.qixue, p.attr.qixueMax, ses.idx, #ses.cards))
-    if ses.finished then
-        evTitleLbl:SetText(ses.defeated and "重伤撤回" or "历练满载")
-        local hCnt = 0
-        for _, v in pairs(ses.loot.herbs) do hCnt = hCnt + v end
-        local fCnt = 0
-        for _, v in pairs(ses.loot.frags) do fCnt = fCnt + v end
-        evDescLbl:SetText(string.format("得草药%d株 · 残页%d · 灵石+%d", hCnt, fCnt, ses.loot.stones or 0))
-        evChoiceA:SetVisible(false)
-        evChoiceB:SetVisible(false)
-        evDoneBtn:SetVisible(true)
-    else
-        local card = ses.cards[ses.idx]
-        evTitleLbl:SetText(card.title)
-        evDescLbl:SetText(ses.lastLog ~= "" and (ses.lastLog .. "\n" .. card.desc) or card.desc)
-        evChoiceA:SetText(card.aText)
-        evChoiceB:SetText(card.bText)
-        evChoiceA:SetVisible(true)
-        evChoiceB:SetVisible(true)
-        evDoneBtn:SetVisible(false)
+-- ---------------------------------------------------------------------------
+-- 秘境全屏迷雾背景 & 紧凑气血条
+-- ---------------------------------------------------------------------------
+local RealmBgWidget = UI.Widget:Extend("RealmBgWidget")
+function RealmBgWidget:Init(props) UI.Widget.Init(self, props or {}) end
+function RealmBgWidget:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if not Atlas.DrawCover(nvg, "image/bg/bg_secret_realm.png", l.x, l.y, l.w, l.h, 1.0) then
+        nvgBeginPath(nvg); nvgRect(nvg, l.x, l.y, l.w, l.h)
+        nvgFillColor(nvg, col(C.paperDeep)); nvgFill(nvg)
     end
 end
 
+local HpMiniBar = UI.Widget:Extend("RealmHpBar")
+function HpMiniBar:Init(props)
+    props = props or {}
+    UI.Widget.Init(self, props)
+    self.cur = 100
+    self.maxV = 100
+end
+function HpMiniBar:SetValues(cur, maxV)
+    self.cur = max(0, floor(cur or 0))
+    self.maxV = max(1, floor(maxV or 1))
+end
+function HpMiniBar:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    local r = l.h * 0.5
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, l.x, l.y, l.w, l.h, r)
+    nvgFillColor(nvg, col(COL_DARK_TRACK)); nvgFill(nvg)
+
+    local ratio = min(1, max(0, self.cur / self.maxV))
+    if ratio > 0 then
+        local fw = max(l.h * 0.9, l.w * ratio)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, l.x, l.y, fw, l.h, r)
+        nvgFillColor(nvg, col(ratio <= 0.30 and C.bad or C.cinnabarHi)); nvgFill(nvg)
+    end
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, l.x, l.y, l.w, l.h, r)
+    nvgStrokeColor(nvg, col(C.gold, 0.85)); nvgStrokeWidth(nvg, 1.2); nvgStroke(nvg)
+
+    nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 11)
+    nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+    nvgFillColor(nvg, col(C.white))
+    nvgText(nvg, l.x + l.w * 0.5, l.y + l.h * 0.5, string.format("气血 %d/%d", self.cur, self.maxV))
+end
+
+-- ---------------------------------------------------------------------------
+-- 4×3 秘境盲盒棋盘画布（NanoVG + 透明精灵图 + 神识光晕 + 翻牌动画）
+-- ---------------------------------------------------------------------------
+local RealmBoardCanvas = UI.Widget:Extend("RealmBoardCanvas")
+function RealmBoardCanvas:Init(props)
+    props = props or {}
+    local selfRef = self
+    props.onClick = function(a, b)
+        local ev = (type(a) == "table" and a.x ~= nil) and a or b
+        if ev and ev.x ~= nil then selfRef:HandleTap(ev.x, ev.y) end
+    end
+    UI.Widget.Init(self, props)
+    self.tileRects = {}
+    for i = 1, 12 do self.tileRects[i] = { x = 0, y = 0, s = 0 } end
+end
+
+function RealmBoardCanvas:HandleTap(x, y)
+    for i = 1, 12 do
+        local r = self.tileRects[i]
+        if r.s > 0 and x >= r.x and x <= r.x + r.s and y >= r.y and y <= r.y + r.s then
+            if self.props.onTapTile then self.props.onTapTile(i, r.x + r.s * 0.5, r.y + r.s * 0.35) end
+            return
+        end
+    end
+end
+
+local function tileTexture(tile)
+    local k = tile.kind
+    if k == "herb" and tile.itemId then return Atlas.HerbImg(tile.itemId), "image/travel/tile_herb.png"
+    elseif k == "mat" and tile.itemId then return Atlas.MatImg(tile.itemId), "image/travel/tile_mat.png"
+    elseif k == "frag" then return "image/travel/tile_scroll.png"
+    elseif k == "stone" then return "image/travel/tile_stone.png"
+    elseif k == "spring" then return "image/travel/tile_spring.png"
+    elseif k == "chest" then return "image/travel/tile_chest.png"
+    elseif k == "portal" then return "image/travel/tile_portal.png"
+    elseif k == "beast" then return "image/travel/tile_beast.png"
+    end
+    return "image/travel/tile_herb.png"
+end
+
+function RealmBoardCanvas:Render(nvg)
+    local ses = G.travelSession
+    if not ses or not ses.tiles then return end
+    local l = self:GetAbsoluteLayout()
+    local gap = (l.w < 345) and 7 or 9
+    local maxS = floor((l.w - gap * 3 - 8) / 4)
+    local maxH = floor((l.h - gap * 2 - 10) / 3)
+    local s = max(46, min(maxS, maxH, 92))
+    local gridW = s * 4 + gap * 3
+    local gridH = s * 3 + gap * 2
+    local ox = l.x + (l.w - gridW) * 0.5
+    local oy = l.y + (l.h - gridH) * 0.5
+
+    for idx = 1, 12 do
+        local tile = ses.tiles[idx]
+        local c = (idx - 1) % 4
+        local r = floor((idx - 1) / 4)
+        local tx = ox + c * (s + gap)
+        local ty = oy + r * (s + gap)
+        self.tileRects[idx].x, self.tileRects[idx].y, self.tileRects[idx].s = tx, ty, s
+
+        local popScale = 1.0
+        if tile.revealed and tile.popAt and tile.popAt > 0 then
+            local age = max(0, animClock - tile.popAt)
+            if age < 0.22 then
+                popScale = 0.86 + 0.14 * sin((age / 0.22) * pi * 0.5)
+            end
+        end
+        local ds = s * popScale
+        local dx = tx + (s - ds) * 0.5
+        local dy = ty + (s - ds) * 0.5
+
+        -- 阴影底座
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + 1, dy + 3, ds, ds, 10)
+        nvgFillColor(nvg, col(C.woodDark, 0.35)); nvgFill(nvg)
+
+        if not tile.revealed then
+            -- 未翻盲盒石板
+            if not Atlas.DrawContain(nvg, "image/travel/tile_fog.png", dx, dy, ds, ds, 0.98) then
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
+                nvgFillColor(nvg, col(C.paperDeep)); nvgFill(nvg)
+            end
+            if tile.peeked then
+                local ac = (tile.aura == "gold" and COL_AURA_GOLD) or (tile.aura == "crimson" and COL_AURA_RED) or COL_AURA_JADE
+                local pulse = 0.65 + 0.30 * sin(animClock * 4.5 + idx)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx - 1, dy - 1, ds + 2, ds + 2, 11)
+                nvgStrokeColor(nvg, col(ac, pulse)); nvgStrokeWidth(nvg, 3.0); nvgStroke(nvg)
+
+                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 11)
+                nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+                local tag = (tile.aura == "gold" and "宝兆") or (tile.aura == "crimson" and "凶煞") or "灵草"
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds * 0.5 - 18, dy + ds - 18, 36, 15, 5)
+                nvgFillColor(nvg, col(ac, 0.92)); nvgFill(nvg)
+                nvgFillColor(nvg, col(C.white))
+                nvgText(nvg, dx + ds * 0.5, dy + ds - 10.5, tag)
+            else
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
+                nvgStrokeColor(nvg, col(COL_TILE_LINE, 0.6)); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
+            end
+        else
+            -- 已翻出石板（按种类底色与光效）
+            local k = tile.kind
+            local bg = COL_SLAB_BG
+            local rim = COL_TILE_LINE
+            if k == "frag" or k == "chest" or k == "mat" then
+                bg, rim = COL_GOLD_BG, COL_AURA_GOLD
+            elseif k == "portal" then
+                bg, rim = COL_PORTAL_BG, COL_AURA_JADE
+            elseif k == "beast" then
+                bg, rim = COL_BEAST_BG, COL_AURA_RED
+            elseif k == "spring" then
+                bg, rim = COL_PORTAL_BG, COL_AURA_JADE
+            end
+
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, dx, dy, ds, ds, 10)
+            nvgFillColor(nvg, col(bg)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(rim, 0.92)); nvgStrokeWidth(nvg, 2.0); nvgStroke(nvg)
+
+            local p1, p2 = tileTexture(tile)
+            local pad = floor(ds * 0.12)
+            local drew = Atlas.DrawContain(nvg, p1, dx + pad, dy + pad * 0.7, ds - pad * 2, ds - pad * 2, 1.0)
+            if not drew and p2 then
+                drew = Atlas.DrawContain(nvg, p2, dx + pad, dy + pad * 0.7, ds - pad * 2, ds - pad * 2, 1.0)
+            end
+            if not drew then
+                nvgBeginPath(nvg); nvgCircle(nvg, dx + ds * 0.5, dy + ds * 0.45, ds * 0.24)
+                nvgFillColor(nvg, col(rim, 0.8)); nvgFill(nvg)
+            end
+
+            if tile.badge and tile.badge ~= "" then
+                nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 11)
+                local bw = min(ds - 8, #tile.badge * 4.5 + 14)
+                nvgBeginPath(nvg); nvgRoundedRect(nvg, dx + ds - bw - 4, dy + ds - 18, bw, 15, 5)
+                nvgFillColor(nvg, col(k == "beast" and C.bad or C.woodDark, 0.88)); nvgFill(nvg)
+                nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+                nvgFillColor(nvg, col(C.white))
+                nvgText(nvg, dx + ds - bw * 0.5 - 4, dy + ds - 10.5, tile.badge)
+            end
+        end
+    end
+
+    -- 飘字提示
+    for _, f in ipairs(floatNotes) do
+        local p = 1 - (f.life / f.maxLife)
+        local alpha = min(1, f.life * 2.2)
+        nvgFontFace(nvg, Theme.FONT_BOLD); nvgFontSize(nvg, 14)
+        nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+        nvgFillColor(nvg, col(C.woodDark, alpha * 0.7))
+        nvgText(nvg, f.x + 1, f.y - p * 26 + 1, f.text)
+        nvgFillColor(nvg, col(f.color, alpha))
+        nvgText(nvg, f.x, f.y - p * 26, f.text)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- 刷新逻辑
+-- ---------------------------------------------------------------------------
+local function refreshChestModal()
+    local ses = G.travelSession
+    if not ses or not ses.pendingEvent then
+        chestModal:SetVisible(false)
+        return
+    end
+    local ev = ses.pendingEvent.event
+    chestStage.imgPath = "image/travel/tile_chest.png"
+    chestTitleLbl:SetText(ev.title)
+    chestDescLbl:SetText(ev.desc)
+    chestBtnA:SetText(ev.aText)
+    chestBtnB:SetText(ev.bText)
+    chestModal:SetVisible(true)
+end
+
+local function refreshSettleModal()
+    local ses = G.travelSession
+    if not ses or not ses.finished then
+        settleModal:SetVisible(false)
+        return
+    end
+    local sum = Travel.LootSummary(ses.loot)
+    settleTitleLbl:SetText(ses.defeated and "重伤撤回" or "满载而归")
+    settleTitleLbl:SetFontColor(ses.defeated and C.bad or C.good)
+    settleSubLbl:SetText(string.format("探至第%d层 · 收益×%.1f", ses.layer or 1, ses.mult or 1.0))
+    settleSummaryLbl:SetText(string.format("灵草%d · 残页%d · 炉材%d · 灵石+%d", sum.herbs, sum.frags, sum.mats, sum.stones))
+    local extra = (ses.loot.extraQ or 0) > 0 and "额外：获老君炉灰（品质+1）" or (ses.defeated and "重伤损耗半数临时收获" or "临时行囊已全额收入丹房")
+    settleExtraLbl:SetText(extra)
+    settleModal:SetVisible(true)
+end
+
+local function refreshRealmView()
+    local ses = G.travelSession
+    if not ses then
+        realmView:SetVisible(false)
+        mapView:SetVisible(true)
+        chestModal:SetVisible(false)
+        settleModal:SetVisible(false)
+        return
+    end
+    mapView:SetVisible(false)
+    realmView:SetVisible(true)
+
+    local p = G.state.player
+    realmLayerLbl:SetText(string.format("%s·%d层 ×%.1f", ses.loc.name, ses.layer or 1, ses.mult or 1.0))
+    hpBarWidget:SetValues(p.attr.qixue, p.attr.qixueMax)
+
+    local sum = Travel.LootSummary(ses.loot)
+    bagHerbLbl:SetText(tostring(sum.herbs))
+    bagFragLbl:SetText(tostring(sum.frags))
+    bagMatLbl:SetText(tostring(sum.mats))
+    bagStoneLbl:SetText(Theme.FormatNum(sum.stones))
+
+    local healCnt = Travel.CountHealPills(G.state)
+    healBtn:SetText("服丹(" .. healCnt .. ")")
+    healBtn:SetDisabled(healCnt <= 0 or ses.finished or p.attr.qixue >= p.attr.qixueMax)
+
+    tickerLbl:SetText(ses.lastLog or "点迷雾石板寻宝")
+    senseBtn:SetText("神识(" .. (ses.senseLeft or 0) .. ")")
+    senseBtn:SetDisabled((ses.senseLeft or 0) <= 0 or ses.finished or ses.pendingEvent ~= nil)
+
+    evacBtn:SetDisabled(ses.finished or ses.pendingEvent ~= nil)
+    if (p.attr.qixue <= p.attr.qixueMax * 0.38) or (ses.layer >= ses.maxLayer) then
+        evacBtn:SetVariant("primary")
+    else
+        evacBtn:SetVariant("secondary")
+    end
+
+    if ses.layer >= ses.maxLayer then
+        descendBtn:SetText("最深层")
+        descendBtn:SetDisabled(true)
+    elseif ses.portalFound then
+        descendBtn:SetText("深入下层")
+        descendBtn:SetDisabled(ses.finished or ses.pendingEvent ~= nil)
+    else
+        descendBtn:SetText("寻古门")
+        descendBtn:SetDisabled(true)
+    end
+
+    refreshChestModal()
+    refreshSettleModal()
+end
+
+-- ---------------------------------------------------------------------------
+-- 构建界面
+-- ---------------------------------------------------------------------------
 function TravelScreen.Build(onBack)
-    -- 预留右上角 108×44 小游戏平台胶囊净空
+    -- 1. 世界八荒舆图视图（未入秘境时显示）
     local topBar = UI.Row {
         width = "100%", height = 40, paddingRight = 108, alignItems = "center", justifyContent = "space-between",
         children = {
@@ -149,16 +438,15 @@ function TravelScreen.Build(onBack)
                 G.Toast(sesOrErr, "bad")
                 return
             end
+            floatNotes = {}
             G.travelSession = sesOrErr
-            evStage.imgPath = "image/portrait/npc_yaonong.png"
-            refreshEventModal()
-            evModal:SetVisible(true)
+            Audio.PlaySFX("click")
             G.Bump(); TravelScreen.Refresh()
         end,
     }
 
     local dock = UI.Row {
-        width = "100%", padding = 12, alignItems = "center", justifyContent = "space-between", gap = 10,
+        width = "100%", paddingHorizontal = 16, paddingVertical = 12, alignItems = "center", justifyContent = "space-between", gap = 10,
         children = {
             NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "panel" },
             UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { locNameLbl, locDescLbl } },
@@ -166,86 +454,254 @@ function TravelScreen.Build(onBack)
         },
     }
 
-    -- 历练事件二选一弹窗
-    evStage = Components.HeroStage { width = 136, height = 136, imgPath = "image/portrait/npc_yaonong.png", glowColor = C.gold }
-    evHpLbl = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.cinnabar }
-    evTitleLbl = UI.Label { text = "", fontSize = 18, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
-    evDescLbl = UI.Label { text = "", fontSize = 15, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", textAlign = "center", width = "100%" }
-
-    evChoiceA = Components.GameButton {
-        text = "选项一", variant = "secondary", grow = true,
-        onClick = function()
-            Travel.Choose(G.state, G.travelSession, "a")
-            Audio.PlaySFX("click")
-            refreshEventModal()
-            G.Bump()
-        end,
-    }
-    evChoiceB = Components.GameButton {
-        text = "选项二", variant = "primary", grow = true,
-        onClick = function()
-            Travel.Choose(G.state, G.travelSession, "b")
-            Audio.PlaySFX("click")
-            refreshEventModal()
-            G.Bump()
-        end,
-    }
-    evDoneBtn = Components.GameButton {
-        text = "满载而归", variant = "primary", grow = true,
-        onClick = function()
-            G.travelSession = nil
-            evModal:SetVisible(false)
-            G.Bump()
-            TravelScreen.Refresh()
-        end,
-    }
-    evDoneBtn:SetVisible(false)
-
-    evModal = Components.ModalShell {
-        title = "途中奇遇",
-        blockOutside = true,
-        zIndex = 70,
-        children = {
-            evHpLbl,
-            UI.Row { width = "100%", justifyContent = "center", children = { evStage } },
-            evTitleLbl,
-            evDescLbl,
-            UI.Row { width = "100%", gap = 10, children = { evChoiceA, evChoiceB } },
-            UI.Row { width = "100%", children = { evDoneBtn } },
-        },
-    }
-    evModal:SetVisible(false)
-
-    root = UI.Column {
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = C.paper, paddingHorizontal = 12, paddingVertical = 8, gap = 8,
+    mapView = UI.Column {
+        width = "100%", height = "100%", paddingHorizontal = 12, paddingTop = 8, paddingBottom = 10, gap = 8,
         children = { topBar, mapWidget, dock },
     }
-    root:AddChild(evModal)
+
+    -- 2. 秘境 4×3 盲盒探宝视图（与底栏 navBar 无冲突，按角边放置操控按键）
+    realmLayerLbl = UI.Label { text = "后山·1层 ×1.0", fontSize = 13, fontWeight = "bold", fontColor = C.ink }
+    hpBarWidget = HpMiniBar { width = 108, height = 20, flexShrink = 0 }
+    local realmTopBar = UI.Row {
+        width = "100%", height = 38, paddingRight = 108, alignItems = "center", justifyContent = "space-between", gap = 6,
+        children = {
+            UI.Row {
+                height = 30, paddingHorizontal = 24, alignItems = "center",
+                children = {
+                    NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "pill_bar" },
+                    realmLayerLbl,
+                },
+            },
+            hpBarWidget,
+        },
+    }
+
+    bagHerbLbl  = UI.Label { text = "0", fontSize = 13, fontWeight = "bold", fontColor = C.ink }
+    bagFragLbl  = UI.Label { text = "0", fontSize = 13, fontWeight = "bold", fontColor = C.wood }
+    bagMatLbl   = UI.Label { text = "0", fontSize = 13, fontWeight = "bold", fontColor = C.bronze }
+    bagStoneLbl = UI.Label { text = "0", fontSize = 13, fontWeight = "bold", fontColor = C.ink }
+    healBtn = Components.GameButton {
+        text = "服丹(0)", variant = "secondary", width = 78, height = 30, fontSize = 12,
+        onClick = function()
+            local best = Travel.FindBestHealPill(G.state)
+            if not best then G.Toast("丹柜暂无回血丹", "info"); return end
+            if G.state.player.attr.qixue >= G.state.player.attr.qixueMax then
+                G.Toast("气血已满", "info"); return
+            end
+            G.ConsumeStoredPill(best.pillId, best.slotIdx)
+            refreshRealmView()
+        end,
+    }
+
+    local function bagPair(kind, lbl)
+        return UI.Row {
+            alignItems = "center", gap = 3,
+            children = { Icons.Widget { kind = kind, size = 18 }, lbl },
+        }
+    end
+    local lootStrip = UI.Row {
+        width = "100%", height = 42, paddingHorizontal = 12, alignItems = "center", gap = 10, flexShrink = 0,
+        children = {
+            NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "panel" },
+            bagPair("herb", bagHerbLbl),
+            bagPair("fragment", bagFragLbl),
+            bagPair("ding", bagMatLbl),
+            bagPair("stone", bagStoneLbl),
+            UI.Spacer(),
+            healBtn,
+        },
+    }
+
+    tickerLbl = UI.Label { text = "点迷雾石板寻宝", fontSize = 13, fontWeight = "bold", fontColor = C.ink }
+    local tickerPill = UI.Row {
+        height = 28, paddingHorizontal = 26, alignSelf = "center", alignItems = "center", justifyContent = "center", flexShrink = 0,
+        children = {
+            NineSlice { position = "absolute", left = 0, top = 0, width = "100%", height = "100%", preset = "pill_bar" },
+            tickerLbl,
+        },
+    }
+
+    boardWidget = RealmBoardCanvas {
+        width = "100%", flexGrow = 1, flexShrink = 1,
+        onTapTile = function(idx, cx, cy)
+            local ses = G.travelSession
+            if not ses or ses.finished then return end
+            local ok, res = Travel.RevealTile(G.state, ses, idx)
+            if not ok then
+                if res then G.Toast(res, "info") end
+                return
+            end
+            res.tile.popAt = animClock
+            if res.tile.kind == "beast" then
+                Audio.PlaySFX("fail")
+                pushFloat(cx, cy, "-" .. (res.tile.qty or 0), C.bad)
+            elseif res.tile.kind == "spring" then
+                Audio.PlaySFX("success")
+                pushFloat(cx, cy, "+" .. (res.tile.qty or 0) .. "气血", C.good)
+            elseif res.tile.kind == "frag" or res.tile.kind == "portal" or res.tile.kind == "chest" then
+                Audio.PlaySFX("success")
+                pushFloat(cx, cy, res.tile.badge or "奇遇", C.cinnabar)
+            else
+                Audio.PlaySFX("click")
+                pushFloat(cx, cy, res.tile.badge or "收获", C.ink)
+            end
+            G.Bump(); refreshRealmView()
+        end,
+    }
+
+    senseBtn = Components.GameButton {
+        text = "神识(2)", variant = "secondary", width = 96, height = 46, fontSize = 13,
+        onClick = function()
+            local ses = G.travelSession
+            local ok, _, msg = Travel.UseSense(G.state, ses)
+            if not ok then G.Toast(msg, "info"); return end
+            Audio.PlaySFX("click")
+            G.Toast(msg, "gold")
+            refreshRealmView()
+        end,
+    }
+    evacBtn = Components.GameButton {
+        text = "满载撤离", variant = "secondary", grow = true, height = 46, fontSize = 14,
+        onClick = function()
+            local ses = G.travelSession
+            if not ses or ses.finished then return end
+            Travel.Evacuate(G.state, ses)
+            Audio.PlaySFX("success")
+            G.Bump(); refreshRealmView()
+        end,
+    }
+    descendBtn = Components.GameButton {
+        text = "寻古门", variant = "primary", width = 110, height = 46, fontSize = 13,
+        onClick = function()
+            local ses = G.travelSession
+            local ok, msg = Travel.Descend(G.state, ses)
+            if not ok then G.Toast(msg, "info"); return end
+            floatNotes = {}
+            Audio.PlaySFX("success")
+            G.Toast(msg, "gold")
+            refreshRealmView()
+        end,
+    }
+
+    local realmActRow = UI.Row {
+        width = "100%", height = 46, gap = 8, flexShrink = 0,
+        children = { senseBtn, evacBtn, descendBtn },
+    }
+
+    local realmFG = UI.Column {
+        width = "100%", height = "100%", paddingHorizontal = 12, paddingTop = 8, paddingBottom = 10, gap = 6,
+        children = { realmTopBar, lootStrip, tickerPill, boardWidget, realmActRow },
+    }
+    realmView = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        children = {
+            RealmBgWidget { position = "absolute", left = 0, top = 0, width = "100%", height = "100%" },
+            realmFG,
+        },
+    }
+    realmView:SetVisible(false)
+
+    -- 3. 奇遇秘匣二选一弹窗（定高 0px 跳变）
+    chestStage = Components.HeroStage { width = 112, height = 112, imgPath = "image/travel/tile_chest.png", glowColor = C.gold }
+    chestTitleLbl = UI.Label { text = "封印金匣", fontSize = 18, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
+    chestDescLbl = UI.Label { text = "", fontSize = 15, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", textAlign = "center", width = "100%" }
+    chestBtnA = Components.GameButton {
+        text = "稳妥取宝", variant = "secondary", grow = true, height = 44,
+        onClick = function()
+            Travel.ResolveEvent(G.state, G.travelSession, "a")
+            Audio.PlaySFX("click")
+            G.Bump(); refreshRealmView()
+        end,
+    }
+    chestBtnB = Components.GameButton {
+        text = "强启秘宝", variant = "primary", grow = true, height = 44,
+        onClick = function()
+            Travel.ResolveEvent(G.state, G.travelSession, "b")
+            Audio.PlaySFX("click")
+            G.Bump(); refreshRealmView()
+        end,
+    }
+    chestModal = Components.ModalShell {
+        title = "秘境奇遇",
+        blockOutside = true,
+        zIndex = 72,
+        onClose = function()
+            Travel.ResolveEvent(G.state, G.travelSession, "a")
+            Audio.PlaySFX("click")
+            G.Bump(); refreshRealmView()
+        end,
+        children = {
+            UI.Row { width = "100%", justifyContent = "center", children = { chestStage } },
+            chestTitleLbl,
+            UI.Column { width = "100%", height = 42, justifyContent = "center", children = { chestDescLbl } },
+            UI.Row { width = "100%", gap = 10, children = { chestBtnA, chestBtnB } },
+        },
+    }
+    chestModal:SetVisible(false)
+
+    -- 4. 撤离 / 战败结算弹窗（定高 0px 跳变）
+    settleTitleLbl   = UI.Label { text = "满载而归", fontSize = 20, fontWeight = "bold", fontColor = C.good, width = "100%", textAlign = "center" }
+    settleSubLbl     = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = C.wood, width = "100%", textAlign = "center" }
+    settleSummaryLbl = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = C.ink, width = "100%", textAlign = "center" }
+    settleExtraLbl   = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, width = "100%", textAlign = "center" }
+    local function closeSettle()
+        G.travelSession = nil
+        floatNotes = {}
+        settleModal:SetVisible(false)
+        Audio.PlaySFX("click")
+        G.Bump(); TravelScreen.Refresh()
+    end
+    settleOkBtn = Components.GameButton {
+        text = "收入囊中", variant = "primary", grow = true, height = 44,
+        onClick = closeSettle,
+    }
+    settleModal = Components.ModalShell {
+        title = "历练结算",
+        blockOutside = true,
+        zIndex = 74,
+        onClose = closeSettle,
+        children = {
+            settleTitleLbl,
+            settleSubLbl,
+            UI.Column { width = "100%", height = 48, justifyContent = "center", gap = 4, children = { settleSummaryLbl, settleExtraLbl } },
+            UI.Row { width = "100%", children = { settleOkBtn } },
+        },
+    }
+    settleModal:SetVisible(false)
+
+    root = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = C.paper,
+        children = { mapView, realmView, chestModal, settleModal },
+    }
     root:SetVisible(false)
     return root
+end
+
+function TravelScreen.Tick(dt)
+    animClock = animClock + (dt or 0)
+    for i = #floatNotes, 1, -1 do
+        floatNotes[i].life = floatNotes[i].life - (dt or 0)
+        if floatNotes[i].life <= 0 then table.remove(floatNotes, i) end
+    end
 end
 
 function TravelScreen.Refresh()
     if not root or not G.state then return end
     local loc = TravelData.LOCATIONS[selectedLoc]
-    if not loc then return end
-    local unlocked = Travel.IsUnlocked(G.state, loc.id)
-    locNameLbl:SetText(loc.name .. (unlocked and "" or "（未解锁）"))
-    local reqR = Defs.REALMS[loc.reqRealm].name
-    locDescLbl:SetText(unlocked and loc.desc or string.format("需达%s·%d层", reqR, loc.reqStage))
-    startBtn:SetDisabled(not unlocked)
+    if loc then
+        local unlocked = Travel.IsUnlocked(G.state, loc.id)
+        locNameLbl:SetText(loc.name .. (unlocked and "" or "（未解锁）"))
+        local reqR = Defs.REALMS[loc.reqRealm].name
+        locDescLbl:SetText(unlocked and loc.desc or string.format("需达%s·%d层", reqR, loc.reqStage))
+        startBtn:SetDisabled(not unlocked)
+    end
+    refreshRealmView()
 end
 
 function TravelScreen.Show(locIdx)
     if locIdx then selectedLoc = locIdx end
     TravelScreen.Refresh()
-    if G.travelSession then
-        refreshEventModal()
-        if evModal then evModal:SetVisible(true) end
-    elseif evModal then
-        evModal:SetVisible(false)
-    end
     if root then root:SetVisible(true) end
 end
 

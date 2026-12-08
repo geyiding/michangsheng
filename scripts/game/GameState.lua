@@ -43,6 +43,7 @@ local G = {
     lastCollect = nil,
     brewCount = 0,       -- 本局炼制次数（用于新手前3炉保底）
     tutorialStep = 1,
+    guideOpen = false,
 }
 
 local floor, min, max = math.floor, math.min, math.max
@@ -115,7 +116,7 @@ function G.NewState()
             comboYinyang = 0, comboJunchen = 0, comboWuxing = 0, comboJiugong = 0,
             fedCandy = 0, catPetCount = 0, selfLearned = 0, spiritHarvested = 0, ordersDone = 0,
         },
-        flags = { tutorial = 1, firstBreakDone = false, laojunAsh = false },
+        flags = { tutorial = 1, firstBreakDone = false, laojunAsh = false, guidesSeen = {}, guideMuted = false },
         settings = { seenUpdateNoteId = "" },
         brew = { active = false, pillId = nil, t = 0, dur = 0, result = nil },
         ready = false,
@@ -152,6 +153,8 @@ function G.ApplyLoadedData(data)
         if data.stats[k] == nil then data.stats[k] = v end
     end
     if not data.settings then data.settings = {} end
+    if not data.flags then data.flags = {} end
+    if not data.flags.guidesSeen then data.flags.guidesSeen = {} end
     if G.prefs and G.prefs.seenUpdateNoteId ~= "" then
         data.settings.seenUpdateNoteId = G.prefs.seenUpdateNoteId
     end
@@ -782,6 +785,32 @@ function G.HasUnreadNotes()
     return UpdateNotes.HasUnread(G.state)
 end
 
+function G.MarkGuideSeen(id)
+    if not G.state or not id then return end
+    G.state.flags = G.state.flags or {}
+    G.state.flags.guidesSeen = G.state.flags.guidesSeen or {}
+    G.state.flags.guidesSeen[id] = true
+    Save.SaveLocal(G.state)
+    G.Bump()
+end
+
+function G.MuteGuides(muted)
+    if not G.state then return end
+    G.state.flags = G.state.flags or {}
+    G.state.flags.guideMuted = muted == true
+    Save.SaveLocal(G.state)
+    G.Bump()
+end
+
+function G.ResetGuides()
+    if not G.state then return end
+    G.state.flags = G.state.flags or {}
+    G.state.flags.guidesSeen = {}
+    G.state.flags.guideMuted = false
+    Save.SaveLocal(G.state)
+    G.Bump()
+end
+
 -- ---------------------------------------------------------------------------
 -- 每帧更新（打坐修为 + 控火/丹劫 + 自动存档）
 -- ---------------------------------------------------------------------------
@@ -793,20 +822,20 @@ function G.Update(dt)
     local gained = Cultivation.Meditate(G.state, dt, false)
     if gained > 0 then G.Bump() end
 
-    -- 控火模拟
-    if G.screen == "fire" and G.fireSession then
+    -- 控火模拟（新手引导对话打开时自动暂停计时）
+    if G.screen == "fire" and G.fireSession and not G.guideOpen then
         Fire.Step(G.fireSession, dt)
         if G.fireSession.finished then
             G.FinishFireSession()
         end
-    elseif G.screen == "tribulation" and G.tribSession then
+    elseif G.screen == "tribulation" and G.tribSession and not G.guideOpen then
         Fire.StepTribulation(G.tribSession, dt)
         if G.tribSession.finished then
             G.FinishTribulation()
         end
     end
 
-    Save.Tick(dt, G.screen == "room" and not G.modal, G.ExportData)
+    Save.Tick(dt, G.screen == "room" and not G.modal and not G.guideOpen, G.ExportData)
 end
 
 return G

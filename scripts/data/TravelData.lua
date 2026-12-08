@@ -1,5 +1,5 @@
 -- ============================================================================
--- TravelData：8 处历练地点、解锁境界、掉落池与二选一事件卡
+-- TravelData：8 处历练地点、3 层秘境盲盒盘面与奇遇秘匣（每句 ≤ 18 字）
 -- ============================================================================
 
 local TravelData = {}
@@ -69,38 +69,46 @@ for i, loc in ipairs(TravelData.LOCATIONS) do
     TravelData.byId[loc.id] = loc
 end
 
--- 通用 + 特色事件卡模板（每句严格 ≤ 20 字）
-TravelData.EVENTS = {
+-- 秘境三层递进配置（每层 4×3 = 12 格迷雾石板）
+TravelData.LAYERS = {
     {
-        id = "herb_patch", kind = "gather", title = "发现药丛",
-        desc = "岩缝长出灵草，采还是寻根",
-        aText = "采叶即走", bText = "深挖根茎",
+        layer = 1, name = "外围", mult = 1.0, dmgMult = 0.85,
+        counts = { portal = 1, herb = 4, stone = 2, spring = 1, chest = 1, frag = 1, beast = 2 },
     },
     {
-        id = "old_farmer", kind = "npc", title = "遇老药农",
-        desc = "老药农背篓采药，邀你换物",
-        aText = "赠石换方", bText = "请教药理",
+        layer = 2, name = "腹地", mult = 1.5, dmgMult = 1.15,
+        counts = { portal = 1, herb = 3, mat = 1, stone = 1, spring = 1, chest = 1, frag = 1, beast = 3 },
     },
     {
-        id = "rabbit", kind = "encounter", title = "灵兔叼药",
-        desc = "灰兔叼走灵草，追还是放",
-        aText = "施法追回", bText = "赠草结缘",
-    },
-    {
-        id = "trap_hazard", kind = "hazard", title = "地煞险境",
-        desc = "前方灵气紊乱，需小心应对",
-        aText = "护体硬闯", bText = "绕路缓行",
-    },
-    {
-        id = "rest_spring", kind = "rest", title = "山涧灵泉",
-        desc = "泉水清冽，饮下可复气血",
-        aText = "饮泉调息", bText = "取水洗药",
-    },
-    {
-        id = "ancient_ash", kind = "wonder", title = "古炉遗灰",
-        desc = "废墟残鼎中有温热灰烬",
-        aText = "收集炉灰", bText = "搜寻残页",
+        layer = 3, name = "深处", mult = 2.2, dmgMult = 1.45,
+        counts = { herb = 2, mat = 2, stone = 1, spring = 1, chest = 1, frag = 2, beast = 3 },
     },
 }
+
+-- 秘匣奇遇（二选一，每句 ≤ 16 字，按钮 ≤ 6 字）
+TravelData.CHEST_EVENTS = {
+    {
+        id = "sealed_box", title = "封印金匣",
+        desc = "古匣封禁严密，稳取还是强启？",
+        aText = "稳取灵草", bText = "耗血强启",
+    },
+    {
+        id = "old_farmer", title = "游方散修",
+        desc = "散修背篓藏珍，愿以灵石相换",
+        aText = "请教采药", bText = "20石换囊",
+    },
+    {
+        id = "ancient_ash", title = "古炉残阵",
+        desc = "废墟残鼎尚有温热炉灰与残页",
+        aText = "拾取残页", bText = "收取炉灰",
+    },
+    {
+        id = "spirit_rabbit", title = "灵兔藏宝",
+        desc = "灵兔守着洞口，追寻还是结缘？",
+        aText = "赠草结缘", bText = "施法追宝",
+    },
+}
+
+TravelData.EVENTS = TravelData.CHEST_EVENTS
 
 return TravelData
