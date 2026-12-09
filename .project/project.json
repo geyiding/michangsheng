@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/project.schema.json",
   "project_id": "m_qdmh",
-  "name": "觅长生",
+  "name": "炉火纯青：炼丹房",
   "author": {
     "name": "geyiding",
     "id": "1534563900"
@@ -13,7 +13,7 @@
     "long": ""
   },
   "taptap_publish": {
-    "title": "觅长生",
+    "title": "炉火纯青：炼丹房",
     "description": "",
     "category": "rpg",
     "screen_orientation": "portrait",

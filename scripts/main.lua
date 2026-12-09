@@ -1,5 +1,5 @@
 -- ============================================================================
--- 炉火纯青（michangsheng）· 正式入口
+-- 炉火纯青：炼丹房（michangsheng）· 正式入口
 --   · UrhoX / Lua 5.4 / urhox-libs/UI（Yoga + NanoVG）
 --   · 接入 GameState、双端存档 StartupSync、Audio、AdService、dt 钳制
 -- ============================================================================
@@ -15,7 +15,7 @@ local Hud = require("ui/Hud")
 local TitleOverlay = require("ui/screens/TitleOverlay")
 
 local CONFIG = {
-    Title = "炉火纯青",
+    Title = "炉火纯青：炼丹房",
 }
 
 local scene_ = nil
