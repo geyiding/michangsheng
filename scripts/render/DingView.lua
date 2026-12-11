@@ -160,6 +160,17 @@ function DingView:RenderCompose(nvg, l, t)
                     nvgFontFace(nvg, Theme.FONT_REGULAR); nvgFontSize(nvg, 14)
                     nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
                     nvgFillColor(nvg, col(C.white)); nvgText(nvg, mx, my + 0.5, sym)
+
+                    -- 连线中点下方直接标出倍率，玩家不必猜"生克到底加了多少"
+                    local multA = self.props.mults and self.props.mults[a]
+                    local multB = self.props.mults and self.props.mults[b]
+                    if multA and multB then
+                        local txt = string.format("%.2f/%.2f", multA, multB)
+                        nvgFontFace(nvg, Theme.FONT_REGULAR); nvgFontSize(nvg, 10)
+                        nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+                        nvgFillColor(nvg, col(C.woodDark, 0.92))
+                        nvgText(nvg, mx, my + 21, txt)
+                    end
                 end
             end
         end

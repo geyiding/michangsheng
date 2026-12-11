@@ -134,7 +134,26 @@ do
     check(a.quality == b.quality and a.yield == b.yield, "同一盘面结果不稳定")
 end
 
--- 9) 标准摆法品质分布（打印，便于调数值）
+-- 9) 诊断：能指出缺哪味药力，且倍率与需求口径正确
+do
+    local d = Alchemy.Diagnose({ [5] = "huangjing", [2] = "gancao" }, { furnace = 1 })
+    check(d.junOk and d.pill and d.pill.id == "juqi", "诊断应定位到聚气丹")
+    check(d.lacking.guben ~= nil, "诊断应指出固本缺口")
+    check(d.needs.qingxin == 1 and d.needs.guben == 1, "诊断需求应等于丹方需求")
+    check(d.power.qingxin == 1, "诊断应给出当前药力")
+    check(d.failReason and d.failReason:find("固本缺"), "失败原因应含缺口：" .. tostring(d.failReason))
+
+    local ok = Alchemy.Diagnose({ [5] = "huangjing", [2] = "gancao", [8] = "huangjing" }, { furnace = 1 })
+    check(ok.failReason == nil, "成丹时不应有失败原因")
+
+    local empty = Alchemy.Diagnose({}, { furnace = 1 })
+    check(empty.noJun and empty.failReason == "中宫未置君药", "空盘应提示缺君药")
+
+    local hot = Alchemy.Diagnose({ [5] = "shengjiang", [2] = "huangjing" }, { furnace = 1 })
+    check(hot.edges and #hot.edges >= 1, "诊断应返回生克连线")
+end
+
+-- 10) 标准摆法品质分布（打印，便于调数值）
 local dist = {}
 for _, p in ipairs(Pills.list) do
     local s = Std[p.id]

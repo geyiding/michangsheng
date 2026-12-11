@@ -27,6 +27,7 @@ local PAGE_SIZE = 8
 local REC_PAGE_SIZE = 6
 
 local root, dingView, predLbl, tempLbl, needLbl, comboLbl
+local diagCol, diagRows, diagIcons, diagNameLbls, diagBarLbls, diagValLbls, diagHintLbl
 local slots, pagerBar, gradeBtns
 local gradeFilter = 0 -- 0=全部 1..6
 local page = 1
@@ -117,11 +118,47 @@ function ComposeScreen.Build(onBack, onFireStarted)
             end
         end,
     }
-
     predLbl = UI.Label { text = "可成：—", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
     tempLbl = UI.Label { text = "寒热：0 平", fontSize = 14, fontWeight = "normal", fontColor = C.bronze }
     needLbl = UI.Label { text = "请摆入君药与臣药", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft }
     comboLbl = UI.Label { text = "", fontSize = 14, fontWeight = "normal", fontColor = C.gold }
+
+    -- 预测行下方：药力诊断面板（8 药性池 + 需求 + 生克 + 失败原因）
+    diagRows, diagIcons, diagNameLbls, diagBarLbls, diagValLbls = {}, {}, {}, {}, {}
+    local diagChildren = {}
+    for i = 1, 8 do
+        local prop = Defs.PROPS[i]
+        local icon = UI.Panel {
+            width = 8, height = 8, borderRadius = 4, backgroundColor = prop.color,
+        }
+        local nameLbl = UI.Label { text = prop.name, fontSize = 12, fontWeight = "normal", fontColor = C.inkSoft }
+        local barLbl = UI.Label { text = "", fontSize = 12, fontWeight = "normal", fontColor = C.inkSoft, flexShrink = 1 }
+        local valLbl = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = C.ink }
+        local row = UI.Row {
+            width = "100%", height = 20, alignItems = "center", gap = 6,
+            children = { icon, nameLbl, barLbl, valLbl },
+        }
+        diagRows[i], diagIcons[i], diagNameLbls[i], diagBarLbls[i], diagValLbls[i] = row, icon, nameLbl, barLbl, valLbl
+        diagChildren[i] = row
+    end
+    diagHintLbl = UI.Label {
+        text = "", fontSize = 12, fontWeight = "normal", fontColor = C.bad,
+        width = "100%", whiteSpace = "normal",
+    }
+    diagCol = UI.Column {
+        width = "100%", gap = 2, paddingVertical = 4,
+        children = {
+            UI.Row {
+                width = "100%", alignItems = "center", gap = 6,
+                children = {
+                    UI.Label { text = "药力", fontSize = 12, fontWeight = "bold", fontColor = C.wood },
+                    UI.Label { text = "臣药出力 · 相邻生克会放大或压低", fontSize = 12, fontWeight = "normal", fontColor = C.inkSoft, flexShrink = 1 },
+                },
+            },
+            UI.Column { width = "100%", gap = 0, children = diagChildren },
+            diagHintLbl,
+        },
+    }
 
     local predRow = UI.Row {
         width = "100%", paddingHorizontal = 10, paddingVertical = 6,
@@ -226,6 +263,7 @@ function ComposeScreen.Build(onBack, onFireStarted)
             topBar,
             dingView,
             predRow,
+            diagCol,
             filterRow,
             gridWrap,
             pagerBar,
@@ -306,8 +344,56 @@ end
 function ComposeScreen.Refresh()
     if not root or not G.state then return end
     local r = G.UpdateComposePreview()
+    local diag = G.compose.diag
     local mods = Talents.GetAlchemyModifiers(G.state)
     local st = r and r.stats
+
+    -- 药力诊断面板：每行「药性 当前/需求 [差额]」
+    if diag then
+        local focus = nil
+        if diag.needs and next(diag.needs) then focus = diag.needs end
+        for i, prop in ipairs(Defs.PROPS) do
+            local have = diag.power and diag.power[prop.id] or 0
+            local need = focus and focus[prop.id]
+            local lacking = diag.lacking and diag.lacking[prop.id]
+            local row = diagRows[i]
+            if need then
+                row:SetVisible(true)
+                diagNameLbls[i]:SetFontColor(C.ink)
+                diagBarLbls[i]:SetText(string.format("需 %.0f", need))
+                diagValLbls[i]:SetText(string.format("%.0f/%.0f", have, need))
+                if lacking then
+                    diagValLbls[i]:SetFontColor(C.bad)
+                    diagBarLbls[i]:SetFontColor(C.bad)
+                    diagBarLbls[i]:SetText(string.format("缺 %.0f", lacking))
+                else
+                    diagValLbls[i]:SetFontColor(C.good)
+                    diagBarLbls[i]:SetFontColor(C.inkSoft)
+                end
+            elseif have > 0 then
+                row:SetVisible(true)
+                diagNameLbls[i]:SetFontColor(C.inkSoft)
+                diagBarLbls[i]:SetText("盈余")
+                diagBarLbls[i]:SetFontColor(C.inkSoft)
+                diagValLbls[i]:SetText(string.format("%.0f", have))
+                diagValLbls[i]:SetFontColor(C.inkSoft)
+            else
+                row:SetVisible(false)
+            end
+        end
+        diagHintLbl:SetText(diag.failReason or "")
+        diagHintLbl:SetFontColor(diag.failReason and C.bad or C.good)
+
+        -- 把生克倍率喂给盘面，让连线上直接显示具体数值
+        if dingView then
+            local mults = {}
+            for _, e in ipairs(diag.edges or {}) do
+                mults[e.a] = e.multA
+                mults[e.b] = e.multB
+            end
+            dingView.props.mults = mults
+        end
+    end
 
     if st then
         local t = st.T or 0
@@ -339,7 +425,7 @@ function ComposeScreen.Refresh()
     else
         predLbl:SetText("可成：—")
         predLbl:SetFontColor(C.ink)
-        needLbl:SetText("请先在中宫置入君药")
+        needLbl:SetText(diag and diag.failReason or "请先在中宫置入君药")
         comboLbl:SetText("")
     end
 

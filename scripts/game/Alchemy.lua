@@ -215,6 +215,143 @@ local function better(a, b)
     return a.p.index < b.p.index
 end
 
+--- 诊断：把当前盘面「为什么成/为什么废」拆成可显示的数据
+--- 返回 { power = {药性=当前药力}, needs = {药性=需求}, lacking = {药性=缺口},
+---        edges = { {a,b,rel,multA,multB} }, affix = {词条=层数}, failReason = string }
+function Alchemy.Diagnose(grid, opts)
+    opts = opts or {}
+    local s, err = Alchemy.Analyze(grid, opts)
+    local out = {
+        power = {}, needs = {}, lacking = {}, edges = {}, affix = {},
+        failReason = nil, junOk = false, Teff = 0, T = 0,
+        furnaceLow = false, junKe = 0, noJun = false,
+    }
+    if not s then
+        if err == "no_jun" then
+            out.noJun = true
+            out.failReason = "中宫未置君药"
+        elseif err and err:find("locked_cell") then
+            out.failReason = "该格尚未开炉"
+        elseif err and err:find("unknown_herb") then
+            out.failReason = "未知药材"
+        else
+            out.failReason = "盘面无效"
+        end
+        return out
+    end
+
+    local K = Alchemy.K
+    out.Teff = s.Teff
+    out.T = s.T
+    out.junKe = s.junKe or 0
+    out.junOk = true
+    for prop, v in pairs(s.power) do out.power[prop] = v end
+    for prop, v in pairs(s.affix) do out.affix[prop] = v end
+
+    -- 相邻生克：把倍率直接摊开（臣药被生 ×1.25 / 被克 ×0.75）
+    local function relName(wa, wb)
+        if wa == wb then return "same" end
+        if Defs.SHENG[wa] == wb then return "sheng" end
+        if Defs.KE[wa] == wb then return "ke" end
+        return nil
+    end
+    for _, e in ipairs(Defs.EDGES) do
+        local a, b = e[1], e[2]
+        local ha, hb = s.herbs[a], s.herbs[b]
+        if ha and hb then
+            local r = relName(ha.wx, hb.wx)
+            out.edges[#out.edges + 1] = {
+                a = a, b = b, rel = r or "none",
+                multA = s.mult[a], multB = s.mult[b],
+            }
+        end
+    end
+
+    -- 逐条判定失败原因（与 Evaluate 的顺序一致）
+    local r = Alchemy.Evaluate(grid, opts)
+    if r.ok then
+        local p = r.pill
+        local u = unitPower(p.grade)
+        for _, n in ipairs(p.need) do
+            local have = s.power[n[1]] or 0
+            out.needs[n[1]] = n[2] * u
+            if have + 1e-9 < n[2] * u then
+                out.lacking[n[1]] = n[2] * u - have
+            end
+        end
+        out.failReason = nil
+        out.pill = p
+        return out
+    end
+
+    -- 失败：定位到具体原因
+    if opts.fireResult == "explode" then
+        out.failReason = "炸炉：火候失控"
+        return out
+    end
+    if s.junKe >= K.JUN_KE_FAIL then
+        out.failReason = string.format("君药被 %d 格相克，成毒丹", s.junKe)
+        return out
+    end
+    if s.Teff >= K.FAIL_T then
+        out.failReason = string.format("寒热偏差 %d 点，成%s", s.Teff, s.T > 0 and "焦丹" or "寒丹")
+        return out
+    end
+    if s.jun.grade > s.furnace.level then
+        out.furnaceLow = true
+        out.failReason = string.format("%s君药超出%d品炉", Defs.GRADE_NAME[s.jun.grade], s.furnace.level)
+        return out
+    end
+
+    -- 有候选丹方：算出每个候选缺哪味药力，取「最接近」的那个做解释
+    local bestNear = nil
+    for _, p in ipairs(Pills.list) do
+        if p.grade == s.jun.grade and p.jun == s.jun.jun then
+            local u = unitPower(p.grade)
+            local lackTotal, lackDetail = 0, {}
+            local allHave = true
+            for _, n in ipairs(p.need) do
+                local need = n[2] * u
+                local have = s.power[n[1]] or 0
+                if have + 1e-9 < need then
+                    allHave = false
+                    lackTotal = lackTotal + (need - have)
+                    lackDetail[n[1]] = need - have
+                end
+            end
+            if not p.cond or Alchemy.CONDS[p.cond](s) then
+                local score = lackTotal
+                if not bestNear or score < bestNear.score then
+                    bestNear = { p = p, score = score, lacks = lackDetail, need = {} }
+                    for _, n in ipairs(p.need) do
+                        bestNear.need[n[1]] = n[2] * u
+                    end
+                end
+            end
+        end
+    end
+    if bestNear then
+        out.needs = bestNear.need
+        out.lacking = bestNear.lacks
+        local names = {}
+        for prop, gap in pairs(bestNear.lacks) do
+            names[#names + 1] = string.format("%s缺%.0f", Defs.PROP[prop].name, gap)
+        end
+        table.sort(names)
+        if #names > 0 then
+            out.failReason = string.format("%s：%s", bestNear.p.name, table.concat(names, "、"))
+        else
+            out.failReason = string.format("%s：特殊条件未满足", bestNear.p.name)
+        end
+        out.pill = bestNear.p
+        return out
+    end
+
+    -- 连候选都没有：君药药性不对
+    out.failReason = string.format("无丹方以「%s」为君药", Defs.PROP[s.jun.jun] and Defs.PROP[s.jun.jun].name or s.jun.jun)
+    return out
+end
+
 --- 完整结算
 -- opts.furnace   炉品 1~6
 -- opts.fire      火候分 0~30（nil = 预览，按 0 计并给出 qNoFire）

@@ -295,6 +295,7 @@ function G.UpdateComposePreview()
         spiritJun = G.compose.spirit[Defs.CELL_JUN] == true,
     }
     G.compose.preview = Alchemy.Evaluate(grid, opts)
+    G.compose.diag = Alchemy.Diagnose(grid, opts)
     G.Bump()
     return G.compose.preview
 end
