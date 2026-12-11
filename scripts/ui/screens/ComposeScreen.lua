@@ -34,7 +34,8 @@ local page = 1
 local filteredHerbs = {}
 
 -- 丹方速选与量产弹窗
-local recipeModal, recSlots, recPager, recTitleLbl, recDescLbl, recMasteryLbl, recApplyBtn, recMassBtn
+local recipeModal, recSlots, recPager, recTitleLbl, recDescLbl, recHerbLbl, recMasteryLbl, recApplyBtn, recMassBtn
+local recScroll
 local recPage = 1
 local recSelectedIdx = 1
 local recList = {}
@@ -59,6 +60,59 @@ local function recipeNeedText(p)
         parts[#parts + 1] = string.format("%s%.0f", Defs.PROP[n[1]].name, n[2] * u)
     end
     return table.concat(parts, " · ")
+end
+
+--- 列出能提供某药性的具体药材（优先背包已有的，其次同品，再低品/高品）
+local function chenCandidates(prop, pillGrade, maxCount)
+    local powers = Defs.POWER --[[@as integer[] ]]
+    local owned, same, lower, higher = {}, {}, {}, {}
+    for _, h in ipairs(Herbs.list) do
+        if h.chen == prop then
+            local tag = string.format("%s(%d)", h.name, powers[h.grade] or 1)
+            if (G.state.herbs[h.id] or 0) > 0 then
+                owned[#owned + 1] = tag
+            elseif h.grade == pillGrade then
+                same[#same + 1] = tag
+            elseif h.grade < pillGrade then
+                lower[#lower + 1] = tag
+            else
+                higher[#higher + 1] = tag
+            end
+        end
+    end
+    local list = {}
+    for _, t in ipairs(owned) do list[#list + 1] = t end
+    for _, t in ipairs(same) do list[#list + 1] = t end
+    for _, t in ipairs(lower) do list[#list + 1] = t end
+    for _, t in ipairs(higher) do list[#list + 1] = t end
+    local shown = {}
+    for i = 1, math.min(#list, maxCount or 4) do shown[#shown + 1] = list[i] end
+    return table.concat(shown, " "), #list > (maxCount or 4)
+end
+
+local function recipeHerbText(p)
+    local lines = {}
+
+    -- 君药：必须同品且君药性一致
+    local junNames = {}
+    for _, h in ipairs(Herbs.list) do
+        if h.jun == p.jun and h.grade == p.grade then junNames[#junNames + 1] = h.name end
+    end
+    if #junNames > 0 then
+        lines[#lines + 1] = "君药：" .. table.concat(junNames, " / ")
+    else
+        lines[#lines + 1] = "君药：无同品同君药性药材"
+    end
+
+    -- 臣药：逐条需求列出具体药材与单株出力
+    local u = Defs.POWER[p.grade] or 1
+    for _, n in ipairs(p.need) do
+        local txt, more = chenCandidates(n[1], p.grade, 4)
+        lines[#lines + 1] = string.format("%s%d：%s%s", Defs.PROP[n[1]].name, n[2] * u, txt, more and " 等" or "")
+    end
+
+    lines[#lines + 1] = "缺药可去坊市、药圃或对应产地历练获取"
+    return table.concat(lines, "\n")
 end
 
 local function refreshRecipeModal()
@@ -101,14 +155,16 @@ local function refreshRecipeModal()
     local sel = recList[recSelectedIdx]
     if sel then
         recTitleLbl:SetText(sel.name .. " · " .. Defs.GRADE_NAME[sel.grade])
-        recDescLbl:SetText(string.format("君·%s ｜ 需 %s\n%s", Defs.PROP[sel.jun].name, recipeNeedText(sel), sel.desc))
+        recDescLbl:SetText(string.format("君·%s ｜ 需 %s", Defs.PROP[sel.jun].name, recipeNeedText(sel)))
+        recHerbLbl:SetText(recipeHerbText(sel))
         local m = G.state.mastery[sel.id] or 0
-        recMasteryLbl:SetText(string.format("丹毒%d · 价%d · 上品熟练 %d/10", sel.toxin or 0, sel.price or 0, m))
+        recMasteryLbl:SetText(string.format("%s · 丹毒%d · 价%d · 熟练%d/10", sel.desc or "", sel.toxin or 0, sel.price or 0, m))
         recMassBtn:SetDisabled(m < 10 or sel.grade > G.state.furnace)
         recApplyBtn:SetDisabled(sel.grade > G.state.furnace)
     else
         recTitleLbl:SetText("暂无已录丹方")
         recDescLbl:SetText("")
+        recHerbLbl:SetText("")
         recMasteryLbl:SetText("")
         recMassBtn:SetDisabled(true)
         recApplyBtn:SetDisabled(true)
@@ -302,9 +358,16 @@ function ComposeScreen.Build(onBack, onFireStarted)
             if recPage < tp then recPage = recPage + 1; refreshRecipeModal() end
         end,
     }
-    recTitleLbl = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
+    recTitleLbl = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = C.ink, width = "100%", whiteSpace = "normal" }
     recDescLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", width = "100%" }
-    recMasteryLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.wood }
+    recHerbLbl = UI.Label { text = "", fontSize = 12, fontWeight = "normal", fontColor = C.wood, whiteSpace = "normal", width = "100%" }
+    recMasteryLbl = UI.Label { text = "", fontSize = 12, fontWeight = "normal", fontColor = C.bronze, whiteSpace = "normal", width = "100%" }
+    recScroll = UI.ScrollView {
+        width = "100%", height = 158, flexShrink = 0, scrollDirection = "vertical",
+        children = {
+            UI.Column { width = "100%", gap = 4, children = { recTitleLbl, recDescLbl, recHerbLbl, recMasteryLbl } },
+        },
+    }
     recApplyBtn = Components.GameButton {
         text = "套用", variant = "primary", grow = true,
         onClick = function()
@@ -333,13 +396,13 @@ function ComposeScreen.Build(onBack, onFireStarted)
     }
     recipeModal = Components.ModalShell {
         title = "已录丹方",
-        height = 446,
+        height = 540,
         zIndex = 70,
         onClose = function() recipeModal:SetVisible(false) end,
         children = {
             UI.Panel { width = "100%", height = 148, flexShrink = 0, children = { UI.SimpleGrid { columns = 3, gap = 8, width = "100%", children = recCells } } },
             recPager,
-            UI.Column { width = "100%", height = 96, flexShrink = 0, gap = 4, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
+            recScroll,
             UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = { recMassBtn, recApplyBtn } },
         },
     }
