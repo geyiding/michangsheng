@@ -89,8 +89,8 @@ local function refreshDetail()
         detStage.glowColor = known and Defs.WX[h.wx].color or nil
         detTitle:SetText(known and h.name or "未知草药")
         detSub:SetText(string.format("%s · %s · %s", Defs.GRADE_NAME[h.grade], Defs.WX[h.wx].name, Defs.TEMP_NAME[h.temp]))
-        detDesc:SetText(known and string.format("君%s 臣%s", Defs.PROP[h.jun].name, Defs.PROP[h.chen].name) or "采集或购入后解锁")
-        detExtra:SetText(h.shi and ("使效：" .. Defs.AFFIX[h.shi].name) or (h.desc or ""))
+        detDesc:SetText(known and string.format("君·%s ｜ 臣·%s 出力%d", Defs.PROP[h.jun].name, Defs.PROP[h.chen].name, Defs.POWER[h.grade] or 1) or "采集或购入后解锁")
+        detExtra:SetText(h.shi and ("使效·" .. Defs.AFFIX[h.shi].name .. "（" .. Defs.AFFIX[h.shi].desc .. "）") or (h.desc or ""))
     else
         local a = item.data
         local done = s.achievements[a.id] == true

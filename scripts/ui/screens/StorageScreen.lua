@@ -108,7 +108,17 @@ local function refreshDetail()
         detStage.glowColor = Defs.WX[h.wx].color
         detTitle:SetText(h.name .. "×" .. item.count)
         detSub:SetText(string.format("%s·%s·%s", Defs.GRADE_NAME[h.grade], Defs.WX[h.wx].name, Defs.TEMP_NAME[h.temp]))
-        detDesc:SetText(string.format("君%s 臣%s", Defs.PROP[h.jun].name, Defs.PROP[h.chen].name))
+        local power = Defs.POWER[h.grade] or 1
+        local lines = {
+            string.format("君·%s 定%s｜臣·%s 出力%d", Defs.PROP[h.jun].name, Defs.GRADE_NAME[h.grade], Defs.PROP[h.chen].name, power),
+        }
+        if h.shi and Defs.AFFIX[h.shi] then
+            lines[#lines + 1] = string.format("佐使·%s（%s）", Defs.AFFIX[h.shi].name, Defs.AFFIX[h.shi].desc)
+        else
+            lines[#lines + 1] = "佐使位：无词条"
+        end
+        lines[#lines + 1] = "相邻 生×1.25 ｜ 克×0.75"
+        detDesc:SetText(table.concat(lines, "\n"))
         btn1:SetVisible(false); btn2:SetVisible(false); btn3:SetVisible(false)
     else
         local p = item.pill
@@ -166,7 +176,7 @@ function StorageScreen.Build(onClose)
     detStage = Components.HeroStage { width = 84, height = 84 }
     detTitle = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
     detSub   = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.bronze }
-    detDesc  = UI.Label { text = "", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", width = "100%" }
+    detDesc  = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", width = "100%" }
 
     btn1 = Components.GameButton {
         text = "服用", variant = "primary", grow = true, height = 36, fontSize = 15,
@@ -213,10 +223,10 @@ function StorageScreen.Build(onClose)
     }
 
     local detDock = UI.Column {
-        width = "100%", height = 136, flexShrink = 0, gap = 6, justifyContent = "space-between",
+        width = "100%", height = 144, flexShrink = 0, gap = 6, justifyContent = "space-between",
         children = {
             UI.Row {
-                width = "100%", height = 92, alignItems = "center", gap = 10,
+                width = "100%", height = 100, alignItems = "center", gap = 10,
                 children = { detStage, UI.Column { flexGrow = 1, flexBasis = 0, gap = 2, children = { detTitle, detSub, detDesc } } },
             },
             UI.Row { width = "100%", height = 38, flexShrink = 0, gap = 8, children = { btn1, btn2, btn3 } },
@@ -225,7 +235,7 @@ function StorageScreen.Build(onClose)
 
     root = Components.ModalShell {
         title = "随身百宝",
-        height = 528,
+        height = 536,
         zIndex = 60,
         onClose = onClose,
         children = { UI.Row { width = "100%", gap = 8, children = tabChildren }, gridWrap, pagerBar, detDock },

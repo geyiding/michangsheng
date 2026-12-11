@@ -52,6 +52,15 @@ local function rebuildHerbFilter()
     page = min(page, maxP)
 end
 
+local function recipeNeedText(p)
+    local u = Defs.POWER[p.grade] or 1
+    local parts = {}
+    for _, n in ipairs(p.need) do
+        parts[#parts + 1] = string.format("%s%.0f", Defs.PROP[n[1]].name, n[2] * u)
+    end
+    return table.concat(parts, " · ")
+end
+
 local function refreshRecipeModal()
     if not recipeModal or not recipeModal:IsVisible() then return end
     recList = {}
@@ -92,9 +101,9 @@ local function refreshRecipeModal()
     local sel = recList[recSelectedIdx]
     if sel then
         recTitleLbl:SetText(sel.name .. " · " .. Defs.GRADE_NAME[sel.grade])
-        recDescLbl:SetText(sel.desc)
+        recDescLbl:SetText(string.format("君·%s ｜ 需 %s\n%s", Defs.PROP[sel.jun].name, recipeNeedText(sel), sel.desc))
         local m = G.state.mastery[sel.id] or 0
-        recMasteryLbl:SetText(string.format("上品熟练：%d/10", m))
+        recMasteryLbl:SetText(string.format("丹毒%d · 价%d · 上品熟练 %d/10", sel.toxin or 0, sel.price or 0, m))
         recMassBtn:SetDisabled(m < 10 or sel.grade > G.state.furnace)
         recApplyBtn:SetDisabled(sel.grade > G.state.furnace)
     else
@@ -294,7 +303,7 @@ function ComposeScreen.Build(onBack, onFireStarted)
         end,
     }
     recTitleLbl = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = C.ink }
-    recDescLbl = UI.Label { text = "", fontSize = 14, fontWeight = "normal", fontColor = C.inkSoft }
+    recDescLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft, whiteSpace = "normal", width = "100%" }
     recMasteryLbl = UI.Label { text = "", fontSize = 13, fontWeight = "normal", fontColor = C.wood }
     recApplyBtn = Components.GameButton {
         text = "套用", variant = "primary", grow = true,
@@ -324,13 +333,13 @@ function ComposeScreen.Build(onBack, onFireStarted)
     }
     recipeModal = Components.ModalShell {
         title = "已录丹方",
-        height = 426,
+        height = 446,
         zIndex = 70,
         onClose = function() recipeModal:SetVisible(false) end,
         children = {
             UI.Panel { width = "100%", height = 148, flexShrink = 0, children = { UI.SimpleGrid { columns = 3, gap = 8, width = "100%", children = recCells } } },
             recPager,
-            UI.Column { width = "100%", height = 76, flexShrink = 0, gap = 4, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
+            UI.Column { width = "100%", height = 96, flexShrink = 0, gap = 4, children = { recTitleLbl, recDescLbl, recMasteryLbl } },
             UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = { recMassBtn, recApplyBtn } },
         },
     }
