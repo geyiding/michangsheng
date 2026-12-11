@@ -60,13 +60,39 @@ function GardenScreen.Build(onBack)
         children = {
             Components.GameButton { text = "返回", width = 68, height = 34, fontSize = 14, onClick = onBack },
             UI.Label { text = "山后药圃", fontSize = 18, fontWeight = "bold", fontColor = C.ink },
-            UI.Label { text = "点选药畦", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft },
+            UI.Label { text = "点击药畦即可播种采收", fontSize = 13, fontWeight = "normal", fontColor = C.inkSoft },
         },
     }
 
     gView = GardenView {
         width = "100%", flexGrow = 1,
-        onPlotTap = function() GardenScreen.Refresh() end,
+        -- 直接点击药畦即执行该畦当前可做的动作：未开垦→开垦、空地→选种、成熟→采收、生长中→仅选中
+        onPlotTap = function(idx)
+            local plot = G.state.garden[idx]
+            if not plot then return end
+            if not plot.unlocked then
+                local cost = Garden.UnlockCost(idx)
+                if G.state.stones < cost then
+                    G.Toast("灵石不足", "bad"); GardenScreen.Refresh(); return
+                end
+                local ok = Garden.UnlockPlot(G.state, idx)
+                if ok then
+                    Audio.PlaySFX("success"); G.Toast("开垦第" .. idx .. "畦", "gold"); G.Bump()
+                end
+            elseif plot.herbId and Garden.IsReady(plot) then
+                local r = Garden.Harvest(G.state, idx)
+                if r then
+                    Audio.PlaySFX("success")
+                    G.Toast("收获" .. Herbs.byId[r.herbId].name, "gold")
+                    G.Bump()
+                end
+            elseif not plot.herbId then
+                seedPage = 1
+                seedModal:SetVisible(true)
+                refreshSeedModal()
+            end
+            GardenScreen.Refresh()
+        end,
     }
 
     titleLbl  = UI.Label { text = "第 1 畦", fontSize = 17, fontWeight = "bold", fontColor = C.ink }

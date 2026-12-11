@@ -69,6 +69,28 @@ function Orders.AdvanceDays(state, days)
     end
 end
 
+--- 手动刷新委托板：花费灵石重抽三单（至少清掉一单已结束的委托才允许）
+function Orders.RefreshCost()
+    return 30
+end
+
+function Orders.CanRefresh(state)
+    local blocked = 0
+    for _, o in ipairs(state.orders or {}) do
+        if o.done or o.daysLeft < 0 then blocked = blocked + 1 end
+    end
+    return blocked > 0
+end
+
+function Orders.RefreshManually(state, rng)
+    if not Orders.CanRefresh(state) then return false, "委托尚在进行" end
+    local cost = Orders.RefreshCost()
+    if (state.stones or 0) < cost then return false, "灵石不足" end
+    state.stones = state.stones - cost
+    Orders.RefreshBoard(state, rng)
+    return true, "已换新委托"
+end
+
 --- 检查库存里符合该委托品质的可用数量
 function Orders.AvailableCount(state, ord)
     local piles = state.pills[ord.pillId]

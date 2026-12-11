@@ -18,7 +18,7 @@ local G = require("game/GameState")
 local OrdersScreen = {}
 local C = Theme.C
 
-local root, tabBtns, ordersCol, seasonCol
+local root, tabBtns, refreshBtn, ordersCol, seasonCol
 local rows = {}
 local seasonTermLbl, seasonWxLbl, seasonEvTitle, seasonEvDesc, seasonEvBtn
 local mode = "orders" -- orders / season
@@ -62,12 +62,12 @@ function OrdersScreen.Build(onClose)
                 UI.Column {
                     flexGrow = 1, flexBasis = 0, gap = 2,
                     children = {
-                        UI.Row { alignItems = "center", gap = 6, children = { avatar, clientLbl, badgeLbl, sealLbl } },
+                        UI.Row { alignItems = "center", gap = 6, children = { avatar, clientLbl, badgeLbl } },
                         titleLbl,
                         rewardLbl,
                     },
                 },
-                btn,
+                UI.Column { gap = 4, alignItems = "center", children = { btn, sealLbl } },
             },
         }
         card._avatar, card._cover, card._client, card._badge = avatar, cover, clientLbl, badgeLbl
@@ -76,6 +76,15 @@ function OrdersScreen.Build(onClose)
         rowWidgets[#rowWidgets + 1] = card
     end
     ordersCol = UI.Column { position = "absolute", left = 0, top = 0, width = "100%", gap = 8, children = rowWidgets }
+    refreshBtn = Components.GameButton {
+        text = "刷新", variant = "secondary", width = 86, height = 36,
+        onClick = function()
+            local ok, msg = Orders.RefreshManually(G.state)
+            Audio.PlaySFX(ok and "success" or "fail")
+            G.Toast(msg, ok and "gold" or "bad")
+            G.Bump(); OrdersScreen.Refresh()
+        end,
+    }
 
     seasonTermLbl = UI.Label { text = "立春 · 第1/15天", fontSize = 18, fontWeight = "bold", fontColor = C.ink }
     seasonWxLbl   = UI.Label { text = "当令木：木性君药品质+5", fontSize = 15, fontWeight = "normal", fontColor = C.good }
@@ -124,7 +133,7 @@ function OrdersScreen.Build(onClose)
         zIndex = 60,
         onClose = onClose,
         children = {
-            UI.Row { width = "100%", gap = 8, children = { b1, b2 } },
+            UI.Row { width = "100%", gap = 8, alignItems = "center", children = { b1, b2, refreshBtn } },
             bodyWrap,
         },
     }
@@ -136,10 +145,16 @@ function OrdersScreen.Refresh()
     if not root or not G.state then return end
     tabBtns.orders:SetVariant(mode == "orders" and "primary" or "secondary")
     tabBtns.season:SetVariant(mode == "season" and "primary" or "secondary")
+    refreshBtn:SetVisible(mode == "orders")
     ordersCol:SetVisible(mode == "orders")
     seasonCol:SetVisible(mode == "season")
 
     if mode == "orders" then
+        local cost = Orders.RefreshCost()
+        local canRefresh = Orders.CanRefresh(G.state)
+        refreshBtn:SetText("刷新" .. cost .. "石")
+        refreshBtn:SetDisabled((not canRefresh) or (G.state.stones or 0) < cost)
+
         for i = 1, 3 do
             local ord = G.state.orders[i]
             local row = rows[i]
@@ -159,7 +174,7 @@ function OrdersScreen.Refresh()
                 elseif ord.daysLeft < 0 then
                     row._btn:SetText("已逾期"); row._btn:SetDisabled(true)
                     row._cover.locked = true
-                    row._seal:SetText("[逾期]"); row._seal:SetFontColor(C.bad); row._seal:SetVisible(true)
+                    row._seal:SetText("[已逾期]"); row._seal:SetFontColor(C.bad); row._seal:SetVisible(true)
                 else
                     local has = Orders.AvailableCount(G.state, ord)
                     row._btn:SetText("交付"); row._btn:SetDisabled(has < ord.count)

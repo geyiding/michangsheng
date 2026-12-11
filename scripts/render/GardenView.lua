@@ -33,6 +33,7 @@ function GardenView:Init(props)
     self.selectedPlot = 1
     self.hitRects = {}
     for i = 1, 9 do self.hitRects[i] = { x = 0, y = 0, r = 28 } end
+    self.pressAt = 0
 end
 
 function GardenView:HandleTap(x, y)
@@ -41,6 +42,7 @@ function GardenView:HandleTap(x, y)
         local dx, dy = x - h.x, y - h.y
         if dx * dx + dy * dy <= h.r * h.r then
             self.selectedPlot = i
+            self.pressAt = Icons.time
             if self.props.onPlotTap then self.props.onPlotTap(i) end
             return
         end
@@ -75,8 +77,9 @@ function GardenView:Render(nvg)
         local isSel = (self.selectedPlot == i)
 
         if isSel then
-            nvgBeginPath(nvg); nvgEllipse(nvg, cx, cy + cellR * 0.1, cellR * 1.05, cellR * 0.55)
-            nvgStrokeColor(nvg, col(C.gold)); nvgStrokeWidth(nvg, 2.8); nvgStroke(nvg)
+            local press = max(0, 1 - (Icons.time - (self.pressAt or 0)) / 0.25)
+            nvgBeginPath(nvg); nvgEllipse(nvg, cx, cy + cellR * 0.1, cellR * (1.05 + press * 0.12), cellR * (0.55 + press * 0.06))
+            nvgStrokeColor(nvg, col(C.gold)); nvgStrokeWidth(nvg, 2.8 + press * 1.2); nvgStroke(nvg)
         end
 
         if not p or not p.unlocked then

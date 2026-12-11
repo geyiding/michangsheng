@@ -327,6 +327,23 @@ do
     s.orders = { { uid = "1", client = "wang", pillId = "juqi", count = 3, minTier = "zhong", minQ = 40, daysLeft = 20, rewardStones = 90, rewardFama = 10, rewardXinjing = 0, done = false } }
     check(Orders.Deliver(s, 1) and s.orders[1].done, "委托交付成功")
 
+    -- 委托刷新：全部在途时不可刷；出现已结/逾期单后可花灵石重抽
+    s.orders = {
+        { uid = "a", client = "wang", pillId = "juqi", count = 1, minTier = "zhong", minQ = 40, daysLeft = 20, rewardStones = 10, rewardFama = 1, rewardXinjing = 0, done = false },
+        { uid = "b", client = "wang", pillId = "juqi", count = 1, minTier = "zhong", minQ = 40, daysLeft = 20, rewardStones = 10, rewardFama = 1, rewardXinjing = 0, done = false },
+        { uid = "c", client = "wang", pillId = "juqi", count = 1, minTier = "zhong", minQ = 40, daysLeft = 20, rewardStones = 10, rewardFama = 1, rewardXinjing = 0, done = false },
+    }
+    check(not Orders.CanRefresh(s), "委托全在途时不可刷新")
+    check(not Orders.RefreshManually(s), "全在途时刷新应被拒绝")
+    s.orders[3].daysLeft = -5
+    check(Orders.CanRefresh(s), "存在逾期委托时允许刷新")
+    local stonesBefore = s.stones
+    check(Orders.RefreshManually(s, function() return 0.3 end) and s.stones == stonesBefore - Orders.RefreshCost() and #s.orders == 3, "有结束委托时可刷新并扣灵石")
+    s.orders[1].done = true
+    check(Orders.CanRefresh(s), "存在已结委托时允许刷新")
+    local okRef = Orders.RefreshManually(s, function() return 0.7 end)
+    check(okRef and #s.orders == 3, "已结后刷新成功换新委托")
+
     -- 天赋 + 风水 + 成就（5 个不同槽位的五行陈设）
     s.danLevel = 5
     check(Talents.Upgrade(s, "danxin_1"), "天赋升级成功")
