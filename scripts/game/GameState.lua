@@ -233,7 +233,7 @@ end
 
 function G.BrewProgress()
     if not G.fireSession then return 0 end
-    return min(1, G.fireSession.totalTime / 26.0)
+    return min(1, (G.fireSession.totalTime or 0) / 24.0)
 end
 
 function G.CurrentTermName()
@@ -463,6 +463,11 @@ function G.FinishFireSession()
     local r = Alchemy.Evaluate(pr.grid, evalOpts)
     r.usedHerbs = pr.usedHerbs
     r.fireScore = fs.score
+    if r.ok and fs.quenchWen then
+        r.wen = min(9, (r.wen or 0) + 1)
+        r.combos = r.combos or {}
+        r.combos[#r.combos + 1] = "急冷淬纹"
+    end
     G.lastResult = r
     G.fireSession = nil
 

@@ -3,6 +3,7 @@
 -- ============================================================================
 
 local UI = require("urhox-libs/UI")
+local Defs = require("data/Defs")
 local Theme = require("ui/Theme")
 local Icons = require("ui/Icons")
 local Atlas = require("ui/Atlas")
@@ -165,6 +166,7 @@ function SlotWidget:Init(props)
     self.selected = false
     self.locked = false
     self.empty = false
+    self.grade = nil
     self.badgeText = ""
     self.badgeColor = C.cinnabar
     self.imgPath = nil
@@ -191,17 +193,33 @@ function SlotWidget:Render(nvg)
         nvgFillColor(nvg, col(bg)); nvgFill(nvg)
         nvgStrokeColor(nvg, col(bd)); nvgStrokeWidth(nvg, self.selected and 2.5 or 1.2); nvgStroke(nvg)
     end
-    local pad = max(4, min(l.w, l.h) * 0.08)
-    local iw, ih = l.w - pad * 2, l.h - pad * 2
-    if self.glowColor and not self.locked then
+    local side = min(l.w, l.h)
+    local sx0 = l.x + (l.w - side) * 0.5
+    local sy0 = l.y + (l.h - side) * 0.5
+    local gs = (self.grade and not self.locked) and Defs.GRADE_STYLE[self.grade] or nil
+    if gs then
+        local inset = max(4, side * 0.085)
+        local ix, iy, iwBox = sx0 + inset, sy0 + inset, side - inset * 2
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, ix, iy, iwBox, iwBox, 5)
+        nvgFillPaint(nvg, nvgLinearGradient(nvg, ix, iy, ix, iy + iwBox, col(gs.bgTop), col(gs.bgBot)))
+        nvgFill(nvg)
+        if not self.selected then
+            nvgStrokeColor(nvg, col(gs.border)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+        end
+    end
+    local pad = max(4, side * 0.08)
+    local iw, ih = side - pad * 2, side - pad * 2
+    local glowCol = self.glowColor or (gs and gs.glow)
+    if glowCol and not self.locked then
         local cx, cy = l.x + l.w * 0.5, l.y + l.h * 0.5
+        local glowAlpha = (self.grade and self.grade >= 5) and 0.42 or 0.35
         nvgBeginPath(nvg); nvgCircle(nvg, cx, cy, iw * 0.48)
-        nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, iw * 0.1, iw * 0.48, col(self.glowColor, 0.35), col(self.glowColor, 0)))
+        nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, iw * 0.1, iw * 0.48, col(glowCol, glowAlpha), col(glowCol, 0)))
         nvgFill(nvg)
     end
     if self.imgPath then
         local alpha = self.locked and 0.20 or 1.0
-        if not Atlas.DrawContain(nvg, self.imgPath, l.x + pad, l.y + pad, iw, ih, alpha) then
+        if not Atlas.DrawContain(nvg, self.imgPath, sx0 + pad, sy0 + pad, iw, ih, alpha) then
             if self.pillColor then
                 Icons.Pill(nvg, l.x + l.w * 0.5, l.y + l.h * 0.5, min(iw, ih) * 0.35, self.pillColor, self.glowColor, self.wen, self.locked, Icons.time)
             elseif self.fallbackKind then
@@ -209,9 +227,6 @@ function SlotWidget:Render(nvg)
             end
         end
     end
-    local side = min(l.w, l.h)
-    local sx0 = l.x + (l.w - side) * 0.5
-    local sy0 = l.y + (l.h - side) * 0.5
     if self.locked then
         Icons.Draw(nvg, "lock", sx0 + side - 14, sy0 + 14, 18, 0)
     elseif self.badgeText and self.badgeText ~= "" then
@@ -260,14 +275,15 @@ Components.HeroStage = HeroStageWidget
 
 --- 显式翻页木栏（◀  1 / N  ▶）
 function Components.PagerBar(opts)
+    local btnH = opts.btnHeight or 34
     local pageLbl = UI.Label {
         text = "1 / 1", fontSize = 14, fontWeight = "bold",
-        fontColor = C.ink, textAlign = "center", minWidth = 56,
+        fontColor = opts.labelColor or C.ink, textAlign = "center", minWidth = 56,
     }
-    local prevBtn = Components.GameButton { text = "上页", width = 66, height = 34, fontSize = 14, onClick = opts.onPrev }
-    local nextBtn = Components.GameButton { text = "下页", width = 66, height = 34, fontSize = 14, onClick = opts.onNext }
+    local prevBtn = Components.GameButton { text = "上页", width = 66, height = btnH, fontSize = 14, onClick = opts.onPrev }
+    local nextBtn = Components.GameButton { text = "下页", width = 66, height = btnH, fontSize = 14, onClick = opts.onNext }
     local row = UI.Row {
-        width = "100%", height = 38, alignItems = "center", justifyContent = "center", gap = 16,
+        width = "100%", height = opts.height or 38, alignItems = "center", justifyContent = "center", gap = opts.gap or 16,
         children = { prevBtn, pageLbl, nextBtn },
     }
     row.SetPage = function(self, cur, total)

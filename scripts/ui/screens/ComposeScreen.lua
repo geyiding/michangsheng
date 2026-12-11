@@ -516,6 +516,7 @@ function ComposeScreen.Refresh()
         local sw = slots[i]
         if h then
             sw.empty = false
+            sw.grade = h.grade
             sw.imgPath = Atlas.HerbImg(h.id)
             sw.glowColor = Defs.WX[h.wx].color
             sw.badgeText = tostring(G.state.herbs[h.id] or 0)
@@ -523,6 +524,7 @@ function ComposeScreen.Refresh()
             sw:SetVisible(true)
         else
             sw.empty = true
+            sw.grade = nil
             sw.imgPath = nil
             sw.glowColor = nil
             sw.badgeText = ""

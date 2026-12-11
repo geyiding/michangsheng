@@ -193,6 +193,7 @@ function CodexScreen.Refresh()
                 local rec = s.known[p.id]
                 sw.imgPath = Atlas.PillImg(p.id)
                 sw.locked = (rec == nil)
+                sw.grade = (rec and item.kind == "pill") and p.grade or nil
                 sw.glowColor = rec and (p.jun and Defs.PROP[p.jun].color or C.inkFaint) or nil
                 sw.badgeText = rec and (rec.bestQ > 0 and tostring(rec.bestQ) or "废") or ""
                 sw.badgeColor = rec and C.bronze or C.inkSoft
@@ -201,6 +202,7 @@ function CodexScreen.Refresh()
                 local known = s.knownHerbs[h.id] == true
                 sw.imgPath = Atlas.HerbImg(h.id)
                 sw.locked = not known
+                sw.grade = known and h.grade or nil
                 sw.glowColor = known and Defs.WX[h.wx].color or nil
                 sw.badgeText = known and Defs.GRADE_NAME[h.grade]:sub(1, 3) or ""
                 sw.badgeColor = C.wood
@@ -209,12 +211,14 @@ function CodexScreen.Refresh()
                 local done = s.achievements[a.id] == true
                 sw.imgPath = Atlas.UiImg("icon_achieve")
                 sw.locked = not done
+                sw.grade = nil
                 sw.glowColor = done and C.gold or nil
                 sw.badgeText = ""
             end
             sw:SetVisible(true)
         else
             sw.empty = true
+            sw.grade = nil
             sw.imgPath = nil
             sw.selected = false
             sw.locked = false

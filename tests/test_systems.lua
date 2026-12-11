@@ -123,25 +123,45 @@ _G._TestJsonDecode = function(str)
     return ok and res or nil
 end
 
--- 1) 火候三段控火 + 炸炉 + 丹劫
+-- 1) 热惯性窑炉控火 + 炸炉 + 丹劫
 do
     local fs = Fire.NewSession({ furnace = 3, herbTemp = 0, shenshi = 5, tutorialEasy = false })
-    for _ = 1, 800 do
-        local lo, hi = Fire.GetBand(fs, fs.stageIdx)
-        local mid = (lo + hi) * 0.5
-        Fire.SetHolding(fs, fs.temp < mid)
-        if fs.collectReady and not fs.collectTapped then Fire.TapCollect(fs) end
+    for _ = 1, 700 do
+        local tgt = Fire.TargetT(fs, fs.t)
+        local needT, _, _ = Fire.NeedDamperToggle(fs)
+        if needT then Fire.ToggleDamper(fs) end
+        if fs.T < tgt and fs.fuel < (fs.t < 6 and 1.3 or 3.6) and fs.rate < 120 then
+            Fire.AddWood(fs)
+        end
         Fire.Step(fs, 0.05)
-        if fs.finished then break end
+        if fs.maturity >= 0.96 and Fire.CanStop(fs) then
+            Fire.StopFire(fs, false)
+            break
+        end
     end
-    check(fs.finished and not fs.exploded, "三段稳火应正常结束")
-    check(fs.score >= 24, "精准控火得分应 >=24, 实际 " .. fs.score)
+    check(fs.awaitCool and not fs.exploded, "稳火跟线达标应进入止火待冷")
+    local sc = Fire.ChooseCool(fs, true)
+    check(fs.finished and sc and sc >= 24, "精准控火急冷得分应 >=24, 实际 " .. tostring(sc))
 
-    -- 炸炉测试
+    -- 缓冷路径验证
+    local fsSlow = Fire.NewSession({ furnace = 2, herbTemp = 2 })
+    for _ = 1, 700 do
+        local tgt = Fire.TargetT(fsSlow, fsSlow.t)
+        if fsSlow.T < tgt and fsSlow.fuel < 4.0 and fsSlow.rate < 120 then Fire.AddWood(fsSlow) end
+        Fire.Step(fsSlow, 0.05)
+        if fsSlow.maturity >= 0.95 and Fire.CanStop(fsSlow) then Fire.StopFire(fsSlow, false); break end
+    end
+    local scSlow = Fire.ChooseCool(fsSlow, false)
+    check(fsSlow.finished and not fsSlow.quenchWen and scSlow >= 20, "缓冷应稳妥成丹, 实际 " .. tostring(scSlow))
+
+    -- 猛投柴炸炉测试
     local fsExp = Fire.NewSession({ furnace = 1, herbTemp = 4 })
-    Fire.SetHolding(fsExp, true)
-    for _ = 1, 200 do Fire.Step(fsExp, 0.05); if fsExp.exploded then break end end
-    check(fsExp.exploded, "持续满火应触发炸炉")
+    for _ = 1, 200 do
+        Fire.AddWood(fsExp)
+        Fire.Step(fsExp, 0.05)
+        if fsExp.exploded then break end
+    end
+    check(fsExp.exploded, "狂添柴过热应触发炸炉")
 
     -- 丹劫测试
     local tr = Fire.NewTribulation(3, 0.2)

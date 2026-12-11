@@ -262,19 +262,22 @@ function StorageScreen.Refresh()
             sw.locked = false
             if item.kind == "pill" or item.kind == "fail" then
                 sw.imgPath = Atlas.PillImg(item.pill.id)
+                sw.grade = (item.kind == "pill") and item.pill.grade or nil
                 sw.glowColor = item.kind == "pill" and Cultivation.TierOfQuality(item.q).color or nil
             elseif item.kind == "herb" then
                 sw.imgPath = Atlas.HerbImg(item.herb.id)
+                sw.grade = item.herb.grade
                 sw.glowColor = Defs.WX[item.herb.wx].color
             else
                 sw.imgPath = Atlas.UiImg("icon_fragment")
+                sw.grade = item.pill.grade
                 sw.glowColor = C.gold
             end
             sw.badgeText = tostring(item.count)
             sw.badgeColor = C.wood
             sw:SetVisible(true)
         else
-            sw.empty = true; sw.imgPath = nil; sw.selected = false; sw.locked = false; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
+            sw.empty = true; sw.grade = nil; sw.imgPath = nil; sw.selected = false; sw.locked = false; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
         end
     end
     refreshDetail()

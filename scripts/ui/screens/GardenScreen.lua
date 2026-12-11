@@ -43,13 +43,14 @@ local function refreshSeedModal()
         local sw = seedSlots[i]
         if item then
             sw.empty = false
+            sw.grade = item.herb.grade
             sw.imgPath = Atlas.HerbImg(item.herb.id)
             sw.glowColor = Defs.WX[item.herb.wx].color
             sw.badgeText = tostring(item.count)
             sw.badgeColor = C.good
             sw:SetVisible(true)
         else
-            sw.empty = true; sw.imgPath = nil; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
+            sw.empty = true; sw.grade = nil; sw.imgPath = nil; sw.glowColor = nil; sw.badgeText = ""; sw:SetVisible(true)
         end
     end
 end

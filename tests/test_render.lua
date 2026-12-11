@@ -67,6 +67,7 @@ Stubs.RenderAll("摸猫爱心")
 
 -- 2) 配伍 → 手动火候 → 结算闭环
 print("— 炼丹闭环")
+local Fire = require("game/Fire")
 Hud.SwitchScreen("compose")
 layout(390, 844)
 check(Stubs.RenderAll("配伍页") > 20, "配伍页渲染")
@@ -74,9 +75,21 @@ check(G.StartManualBrew(), "开火进入火候")
 Hud.SwitchScreen("fire")
 layout(390, 844)
 Stubs.RenderAll("火候页")
--- 推进到火候结束
-for _ = 1, 600 do
+-- 模拟添柴控火至止火，再择缓冷进入结算页
+for _ = 1, 520 do
+    local fs = G.fireSession
+    if fs and not fs.stopped then
+        local tgt = Fire.TargetT(fs, fs.t)
+        if Fire.NeedDamperToggle(fs) then Fire.ToggleDamper(fs) end
+        if fs.T < tgt and fs.fuel < 3.6 and fs.rate < 120 then Fire.AddWood(fs) end
+        if fs.maturity >= 0.92 and Fire.CanStop(fs) then Fire.StopFire(fs, false) end
+    end
     step(0.05)
+    if G.fireSession and G.fireSession.awaitCool then
+        Stubs.RenderAll("止火待冷页")
+        Fire.ChooseCool(G.fireSession, false)
+        step(0.05)
+    end
     if G.screen == "result" or G.screen == "tribulation" then break end
 end
 if G.screen == "tribulation" then
